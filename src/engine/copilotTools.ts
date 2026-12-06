@@ -483,7 +483,7 @@ function toTariffConfig(ctx: CopilotWorkspaceContext): TariffConfig {
     isActive: true,
     isIllustrative: ctx.tariff.isIllustrative,
     notes: null,
-    slabs: ctx.tariff.slabs.map((s) => ({ ...s })),
+    slabs: ctx.tariff.slabs.map((s) => ({ ...s, maxKwh: s.maxKwh ?? null })),
     updatedAt: '',
   };
 }
@@ -495,7 +495,7 @@ function toTariffSnapshot(ctx: CopilotWorkspaceContext): ScenarioTariffSnapshot 
     flatRatePerKwh: ctx.tariff.flatRatePerKwh,
     fixedChargeInr: ctx.tariff.fixedChargeInr,
     isIllustrative: ctx.tariff.isIllustrative,
-    slabs: ctx.tariff.slabs.map((s) => ({ ...s })),
+    slabs: ctx.tariff.slabs.map((s) => ({ ...s, maxKwh: s.maxKwh ?? null })),
   };
 }
 

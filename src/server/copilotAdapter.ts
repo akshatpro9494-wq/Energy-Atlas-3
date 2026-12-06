@@ -839,7 +839,7 @@ export async function runCopilotChat(
               includeTools: false,
             });
 
-      if (!turn.ok) {
+      if (turn.ok === false) {
         return { status: turn.status, body: { ok: false, code: turn.code, error: turn.error } };
       }
 
@@ -922,7 +922,7 @@ export async function runCopilotChat(
             chatMessages: convHistory,
             includeTools: false,
           });
-    if (!finalTurn.ok) {
+    if (finalTurn.ok === false) {
       return {
         status: finalTurn.status,
         body: { ok: false, code: finalTurn.code, error: finalTurn.error },
@@ -977,7 +977,7 @@ export async function runCopilotChat(
         forwardDeltas: false,
       });
 
-      if (!turn.ok && turn.unsupportedStream && shouldStreamThisTurn) {
+      if (turn.ok === false && turn.unsupportedStream && shouldStreamThisTurn) {
         allowStream = false;
         turn = await callOpenAiTurn({
           chatMessages: oaiMessages,
@@ -986,11 +986,11 @@ export async function runCopilotChat(
         });
       }
 
-      if (!turn.ok && turn.unsupportedTools && iter === 0 && totalToolCalls === 0) {
+      if (turn.ok === false && turn.unsupportedTools && iter === 0 && totalToolCalls === 0) {
         return await runStructuredFallbackLoop();
       }
 
-      if (!turn.ok) {
+      if (turn.ok === false) {
         return { status: turn.status, body: { ok: false, code: turn.code, error: turn.error } };
       }
 
@@ -1052,14 +1052,14 @@ export async function runCopilotChat(
       stream: allowStream,
       forwardDeltas: allowStream,
     });
-    if (!finalTurn.ok && finalTurn.unsupportedStream && allowStream) {
+    if (finalTurn.ok === false && finalTurn.unsupportedStream && allowStream) {
       finalTurn = await callOpenAiTurn({
         chatMessages: oaiMessages,
         includeTools: false,
         stream: false,
       });
     }
-    if (!finalTurn.ok) {
+    if (finalTurn.ok === false) {
       return {
         status: finalTurn.status,
         body: { ok: false, code: finalTurn.code, error: finalTurn.error },
@@ -1091,11 +1091,11 @@ export async function runCopilotChat(
       includeTools: true,
     });
 
-    if (!turn.ok && turn.unsupportedTools && iter === 0 && totalToolCalls === 0) {
+    if (turn.ok === false && turn.unsupportedTools && iter === 0 && totalToolCalls === 0) {
       return await runStructuredFallbackLoop();
     }
 
-    if (!turn.ok) {
+    if (turn.ok === false) {
       return { status: turn.status, body: { ok: false, code: turn.code, error: turn.error } };
     }
 
@@ -1150,7 +1150,7 @@ export async function runCopilotChat(
     chatMessages: antMessages,
     includeTools: false,
   });
-  if (!finalAnt.ok) {
+  if (finalAnt.ok === false) {
     return {
       status: finalAnt.status,
       body: { ok: false, code: finalAnt.code, error: finalAnt.error },

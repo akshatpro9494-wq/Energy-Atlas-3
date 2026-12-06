@@ -30,7 +30,6 @@ import {
 } from './aiAdapter.js';
 
 const MAX_UPSTREAM_BYTES = 524_288; // 512 KB hard cap for JSON or SSE payload
-const DEFAULT_MAX_CHAT_TOKENS = 1_400;
 
 interface InternalToolCall {
   id: string;
@@ -515,19 +514,20 @@ export async function runCopilotChat(
     if (!isPublic) {
       return {
         status: 503,
-        code: 'AI_NOT_CONFIGURED',
-        error: 'Configured AI provider host did not resolve to an approved public address.',
+        body: { ok: false, code: 'AI_NOT_CONFIGURED', error: 'Configured AI provider host did not resolve to an approved public address.' },
       };
     }
   }
 
-  const maxTokens = Math.min(4_000, Math.max(config.maxTokens, DEFAULT_MAX_CHAT_TOKENS));
+  const maxTokens = Math.min(4_000, config.maxTokens);
   const toolTraces: CopilotToolTrace[] = [];
   const toolOutputs: Array<Record<string, unknown>> = [];
   const charts: CopilotChartSpec[] = [];
   const proposals: CopilotProposal[] = [];
   let totalToolCalls = 0;
   let totalIterations = 0;
+  let upstreamCalls = 0;
+  const deadline = Date.now() + 40_000;
   let usedStream = false;
 
   const callOpenAiTurn = async (opts: {
@@ -554,9 +554,10 @@ export async function runCopilotChat(
       bodyPayload.response_format = { type: 'json_object' };
     }
 
+    if (++upstreamCalls > 8 || Date.now() >= deadline) return { ok: false, status: 504, code: 'PROVIDER_TIMEOUT', error: 'Copilot request budget exceeded. Please try a smaller question.' };
     const { signal: reqSignal, cleanup, didTimeout } = combineAbortSignals(
       signal,
-      config.timeoutMs
+      Math.min(config.timeoutMs, Math.max(1, deadline - Date.now()))
     );
     try {
       const response = await fetchFn(resolvedEndpoint, {
@@ -639,9 +640,10 @@ export async function runCopilotChat(
       bodyPayload.tools = buildAnthropicToolsPayload();
     }
 
+    if (++upstreamCalls > 8 || Date.now() >= deadline) return { ok: false, status: 504, code: 'PROVIDER_TIMEOUT', error: 'Copilot request budget exceeded. Please try a smaller question.' };
     const { signal: reqSignal, cleanup, didTimeout } = combineAbortSignals(
       signal,
-      config.timeoutMs
+      Math.min(config.timeoutMs, Math.max(1, deadline - Date.now()))
     );
     try {
       const response = await fetchFn(resolvedEndpoint, {
@@ -855,7 +857,7 @@ export async function runCopilotChat(
             return finalizeSuccess(validated.data.content, 'structured_fallback', false);
           }
 
-          if (!isLastTurn) {
+          if (!isLastTurn && totalToolCalls < MAX_COPILOT_TOTAL_TOOL_CALLS) {
             onEvent?.({
               type: 'status',
               phase: 'running_tools',
@@ -886,6 +888,7 @@ export async function runCopilotChat(
             });
             continue;
           }
+          break; // Tool-request envelope is not a user-facing answer.
         }
       }
 
@@ -971,7 +974,7 @@ export async function runCopilotChat(
         chatMessages: oaiMessages,
         includeTools: true,
         stream: shouldStreamThisTurn,
-        forwardDeltas: shouldStreamThisTurn,
+        forwardDeltas: false,
       });
 
       if (!turn.ok && turn.unsupportedStream && shouldStreamThisTurn) {
@@ -994,7 +997,7 @@ export async function runCopilotChat(
       if (turn.toolCalls.length === 0) {
         if (turn.streamed) {
           usedStream = true;
-          streamedTextThisTurn = shouldStreamThisTurn && turn.text.length > 0;
+          streamedTextThisTurn = false; // Buffer tool-enabled turns until the final answer is identified.
         }
         return finalizeSuccess(
           turn.text,

@@ -3,6 +3,7 @@ import { Loader2, X } from 'lucide-react';
 import { AnimatePresence, domAnimation, LazyMotion, m, MotionConfig } from 'motion/react';
 import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { CopilotProvider } from './context/CopilotContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
 import { LandingPage } from './features/landing/LandingPage';
@@ -17,6 +18,8 @@ import type {
   UsageRecordInput,
   WorkspaceMode,
 } from './types/energy';
+
+const ClaudeCopilot = lazy(() => import('./components/ClaudeCopilot').then((mod) => ({ default: mod.ClaudeCopilot })));
 
 // Route-level code splitting for lean initial loads (P2 performance optimization)
 const AuthPage = lazy(() =>
@@ -361,7 +364,7 @@ function WattWiseAppContent() {
   }
 
   return (
-    <>
+    <CopilotProvider key={`${user?.uid ?? 'guest'}:${isDemoPreview ? 'demo' : bundle.site.id}`} currentRoute={route} onNotify={setToast}>
       <AppShell route={route} onNavigate={(next) => handleNavigate(next)}>
         <Suspense fallback={<RouteLoadingFallback />}>
           {route === 'overview' && (
@@ -421,6 +424,11 @@ function WattWiseAppContent() {
           )}
         </Suspense>
       </AppShell>
+      {user && emailVerified && (
+        <Suspense fallback={null}>
+          <ClaudeCopilot onNavigate={handleNavigate} />
+        </Suspense>
+      )}
 
       {/* Shared validated CRUD dialogs */}
       <RecordDialog
@@ -474,7 +482,7 @@ function WattWiseAppContent() {
           </m.div>
         )}
       </AnimatePresence>
-    </>
+    </CopilotProvider>
   );
 }
 

@@ -141,7 +141,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
   });
 
   const requireDistributedRateLimit =
-    (env.AI_REQUIRE_DISTRIBUTED_RATE_LIMIT ?? '').trim().toLowerCase() === 'true';
+    env.VERCEL_ENV === 'production' || (env.AI_REQUIRE_DISTRIBUTED_RATE_LIMIT ?? '').trim().toLowerCase() === 'true';
 
   // Scoped JSON parsers: 96 KB max for multi-turn conversational copilot; 32 KB max for all other routes
   app.use('/api/ai/chat', express.json({ limit: '96kb' }));
@@ -257,6 +257,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
     const config = readAiServerConfig(env);
     const userLimit = await rateLimiter.check(`user:${identity.uid}`, config.maxRequestsPerMinute);
+    if (requireDistributedRateLimit && userLimit.backend !== 'distributed') {
+      res.status(503).json({ ok: false, code: 'RATE_LIMIT_UNAVAILABLE', error: 'Distributed rate limiter is temporarily unavailable. Please retry later.' });
+      return null;
+    }
     if (!userLimit.allowed) {
       res.setHeader('Retry-After', String(userLimit.retryAfterSeconds));
       res.status(429).json({
@@ -272,6 +276,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
       `site:${siteId}`,
       config.maxRequestsPerMinute * 2
     );
+    if (requireDistributedRateLimit && siteLimit.backend !== 'distributed') {
+      res.status(503).json({ ok: false, code: 'RATE_LIMIT_UNAVAILABLE', error: 'Distributed rate limiter is temporarily unavailable. Please retry later.' });
+      return null;
+    }
     if (!siteLimit.allowed) {
       res.setHeader('Retry-After', String(siteLimit.retryAfterSeconds));
       res.status(429).json({
@@ -451,6 +459,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): express.Express
 
       if (!res.writableEnded) {
         res.status(outcome.status).json(outcome.body);
+      }
+    } catch {
+      if (!res.writableEnded && !res.destroyed) {
+        const failure = { ok: false, code: 'PROVIDER_ERROR', error: 'Copilot could not complete the request. Please retry.' };
+        if (res.headersSent) { res.write(`data: ${JSON.stringify({ type: 'error', code: failure.code, error: failure.error })}\n\n`); res.end(); }
+        else res.status(502).json(failure);
       }
     } finally {
       res.off('close', onClientClose);

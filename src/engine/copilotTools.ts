@@ -2305,6 +2305,7 @@ export function executeCopilotTool(
             ? parsed.data.linkedRecommendationKey
             : null;
 
+        const groundedRecommendation = ctx.recommendations.find((r) => r.key === linkedKey);
         const proposal: CopilotProposedAction = {
           id: `prop-act-${callId}`,
           kind: 'action',
@@ -2314,16 +2315,8 @@ export function executeCopilotTool(
             : null,
           category: parsed.data.category,
           difficulty: parsed.data.difficulty,
-          estimatedMonthlySavingKwh:
-            parsed.data.estimatedMonthlySavingKwh !== undefined &&
-            parsed.data.estimatedMonthlySavingKwh !== null
-              ? round2(parsed.data.estimatedMonthlySavingKwh)
-              : null,
-          estimatedMonthlySavingInr:
-            parsed.data.estimatedMonthlySavingInr !== undefined &&
-            parsed.data.estimatedMonthlySavingInr !== null
-              ? round2(parsed.data.estimatedMonthlySavingInr)
-              : null,
+          estimatedMonthlySavingKwh: groundedRecommendation?.estimatedMonthlySavingKwh ?? null,
+          estimatedMonthlySavingInr: groundedRecommendation?.estimatedMonthlySavingInr ?? null,
           linkedRecommendationKey: linkedKey,
           targetDate: parsed.data.targetDate ?? null,
           note: parsed.data.note ? sanitizeCopilotLabel(parsed.data.note, '', 240) || null : null,

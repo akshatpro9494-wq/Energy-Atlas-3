@@ -528,7 +528,7 @@ describe('createApiApp (Cloud Run & Vercel shared Express app)', () => {
       expect(health.headers.get('x-powered-by')).toBeNull();
       expect(health.headers.get('x-content-type-options')).toBe('nosniff');
       expect(health.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
-      expect(await health.json()).toEqual({ ok: true, service: 'WattWise', version: '1.1.0' });
+      expect(await health.json()).toEqual({ ok: true, service: 'WattWise', version: '1.2.0' });
 
       // Unknown /api/* returns JSON 404
       const notFound = await fetch(`${baseUrl}/api/nonexistent`);

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, FileSpreadsheet, Globe, Loader2, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { useCopilot } from '../../context/CopilotContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { exportUsageRecordsToCsv } from '../../engine/csv';
 import { buildWorkspaceExportJson } from '../../engine/reports';
@@ -19,7 +20,8 @@ function downloadText(content: string, filename: string, mime: string): void {
 
 export const PrivacyAndDataSection: React.FC = () => {
   const { language, setLanguage, t } = useLanguage();
-  const { bundle, isDemoPreview, isSiteOwner, deleteActiveWorkspace } = useWorkspace();
+  const { bundle, user, isDemoPreview, isSiteOwner, deleteActiveWorkspace } = useWorkspace();
+  const { clearActiveWorkspaceHistory, clearAllMyHistory } = useCopilot();
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [typedName, setTypedName] = useState('');
@@ -56,6 +58,7 @@ export const PrivacyAndDataSection: React.FC = () => {
       setDeleteError(res.error ?? 'Could not delete workspace.');
       return;
     }
+    clearActiveWorkspaceHistory();
     setConfirmOpen(false);
     setTypedName('');
     setFeedback('Workspace deleted permanently.');
@@ -123,13 +126,17 @@ export const PrivacyAndDataSection: React.FC = () => {
             to Firestore or sent to external AI services.
           </li>
           <li>
-            When you explicitly click an optional AI explanation button inside a saved workspace,
-            only non-identifying analytical metrics (period kWh, flags, appliance parameters, and
-            deterministic recommendations) are transmitted — never your email address, workspace
-            name, or free-form notes.
+            When you send a chat message, FreeModel receives your message, bounded conversation history,
+            and analytical context or deterministic tool results. Avoid entering personal information,
+            addresses, credentials, or sensitive labels. Chat history is stored in this browser, not
+            encrypted or synchronized across devices. Clearing local history does not remove provider records.
           </li>
         </ul>
 
+        {user && !isDemoPreview && <div className="border-t border-[#D8DED3] pt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => { if (window.confirm('Clear local chat history for this workspace?')) { clearActiveWorkspaceHistory(); setFeedback('Local workspace chat history cleared.'); } }} className="min-h-[44px] px-3 rounded-lg border border-[#D8DED3] text-xs text-[#193C31]">Clear workspace chats</button>
+          <button type="button" onClick={() => { if (window.confirm('Clear all of your local WattWise chats in this browser?')) { clearAllMyHistory(); setFeedback('All your local chat history cleared.'); } }} className="min-h-[44px] px-3 rounded-lg border border-[#D8DED3] text-xs text-[#193C31]">Clear all my chats</button>
+        </div>}
         <div className="flex flex-wrap gap-2.5 pt-1">
           <button
             type="button"

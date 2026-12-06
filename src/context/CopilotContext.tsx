@@ -236,6 +236,8 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
     user,
     emailVerified,
     isDemoPreview,
+    activeSiteId,
+    workspaceLoading,
     bundle,
     anomalies,
     recommendations,
@@ -247,7 +249,7 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
 
   const uid = user?.uid ?? null;
   const siteId = bundle.site.id;
-  const isAuthenticatedWorkspace = Boolean(uid && emailVerified && !isDemoPreview && siteId);
+  const isAuthenticatedWorkspace = Boolean(uid && emailVerified && !isDemoPreview && !bundle.isSyntheticDemo && !workspaceLoading && activeSiteId === siteId);
 
   const [isOpen, setIsOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -275,6 +277,8 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
     void refreshServerStatus();
   }, [refreshServerStatus]);
 
+  useEffect(() => () => { abortRef.current?.abort(); activeScopeRef.current = ''; }, []);
+
   // Isolate conversations strictly by (uid, siteId); abort any in-flight stream on switch/logout
   useEffect(() => {
     const scope = isAuthenticatedWorkspace && uid ? `${uid}:${siteId}` : '';
@@ -282,6 +286,7 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
       abortRef.current?.abort();
       abortRef.current = null;
       setIsGenerating(false);
+      setDraftInput('');
       activeScopeRef.current = scope;
     }
 
@@ -335,7 +340,7 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
 
   const activeMessages = activeConversation?.messages ?? [];
 
-  const canUseCopilot = Boolean(isAuthenticatedWorkspace && serverStatus?.configured);
+  const canUseCopilot = Boolean(isAuthenticatedWorkspace && serverStatus?.configured && serverStatus.copilotSupported && (!serverStatus.distributedRateLimitRequired || serverStatus.rateLimitBackend === 'distributed'));
 
   const openCopilot = useCallback(() => {
     setIsOpen(true);
@@ -559,9 +564,7 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
     ) => {
       const trimmed = rawText.trim().slice(0, MAX_COPILOT_USER_MESSAGE_CHARS);
       if (!trimmed) return;
-      if (!isAuthenticatedWorkspace || !uid) {
-        return;
-      }
+      if (!canUseCopilot || !uid || abortRef.current) return;
 
       const now = new Date().toISOString();
       const userMsg: CopilotMessage = {
@@ -626,12 +629,12 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
         targetSiteId: siteId,
       });
     },
-    [isAuthenticatedWorkspace, uid, siteId, activeConversationId, persistConversations, executeTurn]
+    [canUseCopilot, uid, siteId, activeConversationId, persistConversations, executeTurn]
   );
 
   const retryFromMessage = useCallback(
     async (assistantMessageId?: string) => {
-      if (!isAuthenticatedWorkspace || !uid || !activeConversationId || isGenerating) return;
+      if (!canUseCopilot || !uid || !activeConversationId || isGenerating || abortRef.current) return;
       const conv = conversationsRef.current.find((c) => c.id === activeConversationId);
       if (!conv || conv.messages.length === 0) return;
 
@@ -683,32 +686,32 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
         targetSiteId: siteId,
       });
     },
-    [isAuthenticatedWorkspace, uid, siteId, activeConversationId, isGenerating, persistConversations, executeTurn]
+    [canUseCopilot, uid, siteId, activeConversationId, isGenerating, persistConversations, executeTurn]
   );
 
   const openWithPrompt = useCallback(
     (prompt: string, options?: { autoSend?: boolean }) => {
       setIsOpen(true);
-      if (options?.autoSend && isAuthenticatedWorkspace && serverStatus?.configured && !isGenerating) {
+      if (options?.autoSend && canUseCopilot && !isGenerating) {
         void sendMessage(prompt);
       } else {
         setDraftInput(prompt);
       }
     },
-    [isAuthenticatedWorkspace, serverStatus?.configured, isGenerating, sendMessage]
+    [canUseCopilot, isGenerating, sendMessage]
   );
 
   const openWithLegacyTask = useCallback(
     (task: AiTaskType, conceptId?: AiConceptId) => {
       const prompt = buildPromptForLegacyTask(task, language, conceptId);
       setIsOpen(true);
-      if (isAuthenticatedWorkspace && serverStatus?.configured && !isGenerating) {
+      if (canUseCopilot && !isGenerating) {
         void sendMessage(prompt, { taskOrigin: task, conceptId });
       } else {
         setDraftInput(prompt);
       }
     },
-    [language, isAuthenticatedWorkspace, serverStatus?.configured, isGenerating, sendMessage]
+    [language, canUseCopilot, isGenerating, sendMessage]
   );
 
   const updateProposalState = useCallback(
@@ -745,7 +748,7 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
       messageId: string,
       proposal: CopilotProposal
     ): Promise<ActionResult<{ id: string }>> => {
-      if (!canWrite) {
+      if (!isAuthenticatedWorkspace || !canWrite || isGenerating || proposal.status === 'saved' || proposal.status === 'dismissed') {
         return {
           ok: false,
           error: 'Your workspace role is read-only. Ask an owner or editor to save changes.',
@@ -842,7 +845,7 @@ export const CopilotProvider: React.FC<CopilotProviderProps> = ({
       onNotify?.(`Added "${res.data.title}" to your Action Plan.`);
       return { ok: true, data: { id: res.data.id } };
     },
-    [canWrite, bundle, saveScenario, addAction, updateProposalState, onNotify]
+    [isAuthenticatedWorkspace, canWrite, isGenerating, bundle, saveScenario, addAction, updateProposalState, onNotify]
   );
 
   const dismissProposal = useCallback(

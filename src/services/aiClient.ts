@@ -43,8 +43,8 @@ export async function fetchAiServerStatus(): Promise<AiStatusResponse> {
           ? data.rateLimitBackend
           : undefined,
       distributedRateLimitRequired: data.distributedRateLimitRequired === true,
-      copilotSupported: data.copilotSupported !== false,
-      streamingSupported: data.streamingSupported !== false,
+      copilotSupported: data.copilotSupported === true,
+      streamingSupported: data.streamingSupported === true,
       toolCallingProtocol:
         data.toolCallingProtocol === 'native_with_structured_fallback'
           ? 'native_with_structured_fallback'

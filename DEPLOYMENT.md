@@ -1,4 +1,4 @@
-# WattWise v1.1 — Deployment Guide (Cloud Run & Vercel)
+# WattWise v1.2 — Deployment Guide (Cloud Run & Vercel)
 
 WattWise uses a single codebase (React 18 + Vite 6 + TypeScript + Express 5) that deploys cleanly to both **AI Studio / Google Cloud Run** (long-running Node server via `server.ts`) and **Vercel** (static Vite frontend + Node.js serverless function via `api/index.ts` and `vercel.json`) with no source-code changes.
 
@@ -8,17 +8,17 @@ WattWise uses a single codebase (React 18 + Vite 6 + TypeScript + Express 5) tha
 
 - **Node.js**: `20.x` or `22.x` (`package.json` declares `>=20.0.0`).
   *(Note: `firebase@13.4.0` emits an upstream engine warning on Node 22 for unused subpackages; all builds, tests, and browser/REST integrations run cleanly on Node 22.)*
-- **Reproducible installs**: `package-lock.json` is committed in the repository root (`npm ci`).
+- **Reproducible installs**: No lockfile was present in this snapshot; generate and commit a reviewed lockfile before switching to npm ci.
 - **Firebase project**: Public web configuration lives in `/firebase-applet-config.json` (project `nimble-groove-w5v9p`, named Enterprise Firestore database `ai-studio-projectwattwise-bbad1fbf-af14-4b29-a567-acf15d659690`). Never commit private Firebase Admin service-account JSON keys.
 
 ---
 
 ## 2. Deploying on AI Studio / Google Cloud Run
 
-1. Open the project in AI Studio and click **Deploy / Share** (or build with Cloud Run using `npm ci && npm run build`).
-2. **Start command**: `npm run start` (`node server.ts`, listens on `0.0.0.0:${PORT:-3000}`).
+1. Open the project in AI Studio and click **Deploy / Share** (or build with Cloud Run using `npm install && npm run build`).
+2. **Start command**: `npm run start` (`tsx server.ts`, listens on `0.0.0.0:${PORT:-3000}`).
    - Serves hashed assets from `/assets/*` with `Cache-Control: public, max-age=31536000, immutable`.
-   - Serves API routes at `/api/health`, `/api/ai/status`, and `/api/ai/analyze`.
+   - Serves API routes at `/api/health`, `/api/ai/status`, and `/api/ai/analyze`, and `/api/ai/chat`.
    - Routes all non-API paths to `dist/index.html` for SPA direct links and page refreshes.
 3. Add optional **server-side** environment variables (Section 4) in Cloud Run / AI Studio **Settings → Secrets**.
 
@@ -26,16 +26,16 @@ WattWise uses a single codebase (React 18 + Vite 6 + TypeScript + Express 5) tha
 
 ## 3. Deploying on Vercel (Direct from GitHub)
 
-Import `https://github.com/akshatpro9494-wq/Project-WattWise` into Vercel. Settings are pre-declared in `/vercel.json`:
+Import `https://github.com/akshatpro9494-wq/Energy-Atlas-3` into Vercel. Settings are pre-declared in `/vercel.json`:
 
 | Setting | Value |
 | :--- | :--- |
 | **Framework Preset** | Vite |
-| **Install Command** | `npm ci` |
+| **Install Command** | `npm install` |
 | **Build Command** | `npm run build` |
 | **Output Directory** | `dist` |
 | **Node.js Version** | `22.x` |
-| **API Function** | `api/index.ts` (`maxDuration: 30`, automatically mounted for `/api/*`) |
+| **API Function** | `api/index.ts` (`maxDuration: 60`, automatically mounted for `/api/*`) |
 | **SPA Fallback** | All non-file, non-`/api/*` paths rewrite to `/index.html` |
 
 ### Required Post-Deploy Step — Firebase Authorized Domains
@@ -57,9 +57,9 @@ All core WattWise calculations, anomaly checks, deterministic recommendations, g
 
 ### Optional External AI Adapter — FreeModel / Claude Haiku 5.5 (**Server-Side Only** — never prefix with `VITE_`)
 
-WattWise v1.1 targets **FreeModel** (OpenAI-compatible) with exact model **`claude-haiku-5.5`**. Automatic model substitution is disabled by design. Confirm FreeModel's current Terms of Service and educational-audience suitability before setting `AI_API_KEY` in production.
+WattWise v1.2 targets **FreeModel** (OpenAI-compatible) with exact model **`claude-haiku-5.5`**. Automatic model substitution is disabled by design. Confirm FreeModel's current Terms of Service and educational-audience suitability before setting `AI_API_KEY` in production.
 
-| Variable | Recommended v1.1 Value | Notes |
+| Variable | Recommended v1.2 Value | Notes |
 | :--- | :--- | :--- |
 | `AI_PROVIDER_TYPE` | `openai_compatible` | Supports `openai_compatible` or `anthropic_compatible` |
 | `AI_PROVIDER_ENDPOINT` | `https://freemodel.in/v1/chat/completions` | Public `https://` URL on port `443` (`/chat/completions` is never appended twice) |
@@ -79,7 +79,7 @@ Serverless instances scale horizontally and do not share process memory. To enfo
 | `UPSTASH_REDIS_REST_URL` | Public `https://` Upstash REST endpoint |
 | `UPSTASH_REDIS_REST_TOKEN` | Upstash REST Bearer token (mark **Sensitive** in Vercel) |
 
-When omitted (or transiently unreachable), WattWise safely uses a bounded per-instance sliding-window limiter.
+Vercel production requires distributed rate limiting and fails closed if Redis is unreachable. Protected development environments may use the bounded per-instance limiter. Set AI_REQUIRE_DISTRIBUTED_RATE_LIMIT=true for other public deployments.
 
 ### Optional Public Firebase Config Overrides
 
@@ -94,7 +94,7 @@ When omitted (or transiently unreachable), WattWise safely uses a bounded per-in
 
 Run these checks against your live deployment URL (`https://<your-domain>`):
 
-1. `GET /api/health` → `HTTP 200` `{"ok":true,"service":"WattWise","version":"1.1.0"}`
+1. `GET /api/health` → `HTTP 200` `{"ok":true,"service":"WattWise","version":"1.2.0"}`
 2. `GET /api/ai/status` → `HTTP 200` non-secret JSON (`rateLimitBackend: "distributed"` if Upstash is set)
 3. `POST /api/ai/analyze` (no `Authorization` header) → `HTTP 401`
 4. Open `/auditor` directly and refresh the browser → loads Virtual Auditor cleanly without `404`
@@ -106,11 +106,18 @@ Run these checks against your live deployment URL (`https://<your-domain>`):
 
 ## 6. GitHub Synchronization
 
-To push this release to `https://github.com/akshatpro9494-wq/Project-WattWise` (or use AI Studio's built-in GitHub sync button):
+To push this release to `https://github.com/akshatpro9494-wq/Energy-Atlas-3` (or use AI Studio's built-in GitHub sync button):
 
 ```bash
 git add -A
 git status   # Verify no .env, private keys, node_modules, or dist/ are staged
-git commit -m "release: finalize WattWise v1.0 production deployment"
+git commit -m "release: finalize WattWise v1.2 Energy Copilot"
 git push origin main
 ```
+
+## Energy Copilot verification
+
+- Sign in with a verified account and open a real saved workspace. Use Ask Claude or Alt+K. Try a bill comparison, a follow-up, an appliance simulation, stop/retry, and confirm a proposed action explicitly.
+- Check `/api/ai/status` for `copilotSupported`, configuration and rate-limiter backend. Missing credentials or distributed quota controls must not silently enable public AI requests.
+- POST `/api/ai/chat` without credentials must return 401. Test two independent workspaces and verify actual provider tool calling/streaming; status flags indicate application capability, not verified upstream compatibility.
+- Chat history is local to this browser and scoped by signed-in user and workspace. Messages, bounded history and analytical context/tool results are sent to the configured provider. Do not enter private information; local clearing cannot erase provider-side retention.

@@ -1,0 +1,324 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --atlas-forest: #193C31;
+  --atlas-forest-deep: #112A22;
+  --atlas-sage: #648575;
+  --atlas-lime: #D6E7BA;
+  --atlas-meadow: #E2EBD6;
+  --atlas-paper: #F4F3EC;
+  --atlas-amber: #C49A64;
+  --atlas-ink: #222925;
+  --atlas-muted: #586B60;
+  --atlas-white: #FFFFFF;
+  --atlas-border: #D8DED3;
+}
+
+@layer base {
+  html {
+    font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #222925;
+    background-color: #F4F3EC;
+    overflow-x: clip;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background-color: #F4F3EC;
+    background-image:
+      radial-gradient(ellipse 75% 55% at 88% -8%, rgba(214, 231, 186, 0.36) 0%, rgba(244, 243, 236, 0) 68%),
+      radial-gradient(ellipse 60% 50% at 8% 12%, rgba(100, 133, 117, 0.08) 0%, rgba(244, 243, 236, 0) 65%);
+    background-attachment: fixed;
+  }
+
+  h1,
+  .font-editorial {
+    font-family: Fraunces, Georgia, Cambria, "Times New Roman", serif;
+    font-variation-settings: "SOFT" 45, "WONK" 0;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid #193C31;
+    outline-offset: 2px;
+  }
+}
+
+/* Energy Atlas 2.0 layered surfaces & tasteful translucent glass */
+@layer components {
+  .atlas-surface {
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #D8DED3;
+    box-shadow: 0 1px 2px rgba(25, 60, 49, 0.03), 0 10px 28px -18px rgba(25, 60, 49, 0.11);
+  }
+
+  .atlas-glass {
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(216, 222, 211, 0.85);
+    box-shadow: 0 4px 20px -8px rgba(25, 60, 49, 0.08);
+  }
+
+  .atlas-forest-panel {
+    background: linear-gradient(142deg, #193C31 0%, #16352B 52%, #112A22 100%);
+    border: 1px solid rgba(214, 231, 186, 0.18);
+    box-shadow: 0 18px 42px -20px rgba(17, 42, 34, 0.55);
+  }
+
+  .atlas-meadow-panel {
+    background: linear-gradient(135deg, rgba(226, 235, 214, 0.78) 0%, rgba(214, 231, 186, 0.42) 100%);
+    border: 1px solid rgba(100, 133, 117, 0.28);
+  }
+}
+
+/* Compositor-only Energy Atlas 2.0 keyframes (transform & opacity / stroke-dashoffset) */
+@keyframes atlasFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes atlasReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes atlasSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes atlasFlowDash {
+  from {
+    stroke-dashoffset: 48;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes atlasShimmer {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes atlasSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes atlasFloatGentle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes atlasWaveBreath {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.8;
+    transform: scale(1.03);
+  }
+}
+
+.atlas-fade-in {
+  animation: atlasFadeIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.atlas-reveal {
+  animation: atlasReveal 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.atlas-sheet-up {
+  animation: atlasSheetUp 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.atlas-flow-line {
+  stroke-dasharray: 7 9;
+  animation: atlasFlowDash 1.9s linear infinite;
+}
+
+.atlas-shimmer {
+  animation: atlasShimmer 1.6s ease-in-out infinite;
+}
+
+.atlas-spin-fan {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: atlasSpin var(--fan-duration, 2.2s) linear infinite;
+}
+
+.atlas-wave-breath {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: atlasWaveBreath 2.8s ease-in-out infinite;
+}
+
+/* Precision scientific range slider */
+input[type='range'].atlas-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #D8DED3 0%, #C8D4C2 100%);
+  cursor: pointer;
+}
+
+input[type='range'].atlas-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #193C31;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 2px 8px rgba(25, 60, 49, 0.28), 0 0 0 1px rgba(25, 60, 49, 0.18);
+  cursor: grab;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease;
+}
+
+input[type='range'].atlas-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.08);
+  box-shadow: 0 3px 10px rgba(25, 60, 49, 0.32), 0 0 0 4px rgba(214, 231, 186, 0.65);
+}
+
+input[type='range'].atlas-slider:active::-webkit-slider-thumb {
+  cursor: grabbing;
+  transform: scale(1.14);
+  box-shadow: 0 4px 14px rgba(25, 60, 49, 0.36), 0 0 0 6px rgba(214, 231, 186, 0.8);
+}
+
+input[type='range'].atlas-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #193C31;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 2px 8px rgba(25, 60, 49, 0.28), 0 0 0 1px rgba(25, 60, 49, 0.18);
+  cursor: grab;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease;
+}
+
+/* Dark-surface slider variant */
+input[type='range'].atlas-slider-light {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 9999px;
+  background: rgba(214, 231, 186, 0.25);
+  cursor: pointer;
+}
+
+input[type='range'].atlas-slider-light::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #D6E7BA;
+  border: 2px solid #193C31;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: grab;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Strict reduced-motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  .atlas-fade-in,
+  .atlas-reveal,
+  .atlas-sheet-up,
+  .atlas-flow-line,
+  .atlas-shimmer,
+  .atlas-spin-fan,
+  .atlas-wave-breath {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Safe-area spacing for compact mobile bottom navigation */
+.atlas-mobile-nav-pad {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+}
+
+/* Clean printable / Save-to-PDF editorial sheet rules */
+@media print {
+  html,
+  body {
+    background: #FFFFFF !important;
+    background-image: none !important;
+    color: #222925 !important;
+  }
+
+  .no-print,
+  aside,
+  nav {
+    display: none !important;
+  }
+
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .print-sheet {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    background: #FFFFFF !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

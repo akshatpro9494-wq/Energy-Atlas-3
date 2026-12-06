@@ -1,0 +1,939 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private minimal account metadata isolated strictly to the authenticated owner UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID and request.auth.uid.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional user display name (nullable in Firestore; max 120 characters).",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": ["userId", "createdAt", "updatedAt"]
+    },
+    "UserSiteMembership": {
+      "title": "User Site Membership Directory Entry",
+      "description": "Per-user directory pointer listing workspaces the user belongs to. Authoritative RBAC role lives on /sites/{siteId}/members/{userId}.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching parent userId path segment.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "siteId": {
+          "type": "string",
+          "description": "Workspace document ID matching membership document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Mirrored workspace role. Authoritative value enforced on /sites/{siteId}/members/{userId}.",
+          "enum": ["owner", "admin", "member", "viewer"]
+        },
+        "siteName": {
+          "type": "string",
+          "description": "Cached workspace display name (1 to 120 characters).",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "siteType": {
+          "type": "string",
+          "description": "Workspace type classification.",
+          "enum": ["school", "household"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": ["userId", "siteId", "role", "siteName", "siteType", "createdAt", "updatedAt"]
+    },
+    "Site": {
+      "title": "Workspace Site",
+      "description": "Top-level WattWise household or school electricity workspace. Real workspaces start empty with no synthetic demo records.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Immutable Firebase Auth UID of the workspace creator and owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Workspace name (1 to 120 characters).",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "siteType": {
+          "type": "string",
+          "description": "Whether the workspace represents a school or a household.",
+          "enum": ["school", "household"]
+        },
+        "currencyCode": {
+          "type": "string",
+          "description": "ISO 4217 3-letter uppercase currency code (default INR).",
+          "minLength": 3,
+          "maxLength": 3,
+          "pattern": "^[A-Z]{3}$"
+        },
+        "defaultRatePerKwh": {
+          "type": "number",
+          "description": "Default electricity rate per kWh (finite number, 0 to 10000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "siteType",
+        "currencyCode",
+        "defaultRatePerKwh",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteMember": {
+      "title": "Workspace Member",
+      "description": "Authoritative RBAC membership document controlling access to a workspace and all its subcollections.",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Parent workspace document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Member Firebase Auth UID matching document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Authoritative RBAC role. Owner role is immutable and cannot be granted or revoked via client updates.",
+          "enum": ["owner", "admin", "member", "viewer"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": ["siteId", "userId", "role", "createdAt", "updatedAt"]
+    },
+    "SiteProfile": {
+      "title": "Workspace Schedule Profile",
+      "description": "Operating schedule and occupancy/holiday notes for a workspace (singleton doc ID 'default').",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Parent workspace document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "operatingDaysPerWeek": {
+          "type": "integer",
+          "description": "Optional whole number of operating days per week (nullable; 1 to 7)."
+        },
+        "scheduleNotes": {
+          "type": "string",
+          "description": "Optional operating schedule description (nullable; max 500 characters).",
+          "maxLength": 500
+        },
+        "holidayNotes": {
+          "type": "string",
+          "description": "Optional holiday or occupancy notes (nullable; max 500 characters).",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "siteId",
+        "operatingDaysPerWeek",
+        "scheduleNotes",
+        "holidayNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsageRecord": {
+      "title": "Electricity Usage Record",
+      "description": "Manually entered or CSV-imported billing period electricity record. Document ID is deterministically '{periodStart}_{periodEnd}' to enforce exact billing-period uniqueness per site.",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Parent workspace document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "periodStart": {
+          "type": "string",
+          "format": "date",
+          "description": "Inclusive ISO UTC billing period start date (YYYY-MM-DD).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "periodEnd": {
+          "type": "string",
+          "format": "date",
+          "description": "Inclusive ISO UTC billing period end date (YYYY-MM-DD), must be >= periodStart.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "consumptionKwh": {
+          "type": "number",
+          "description": "Electricity consumed during period in kWh (finite number, 0 to 100000000)."
+        },
+        "actualCostInr": {
+          "type": "number",
+          "description": "Optional actual billed amount in INR entered by user (nullable; 0 to 1000000000)."
+        },
+        "source": {
+          "type": "string",
+          "description": "Origin of record. Synthetic demo records are forbidden from production Firestore.",
+          "enum": ["manual", "csv_import", "onboarding"]
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional user notes (nullable; max 500 characters).",
+          "maxLength": 500
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the member who created this record (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "siteId",
+        "periodStart",
+        "periodEnd",
+        "consumptionKwh",
+        "actualCostInr",
+        "source",
+        "notes",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Tariff": {
+      "title": "Workspace Tariff Configuration",
+      "description": "Flat or incremental progressive slab electricity tariff configuration (active doc ID 'active').",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Parent workspace document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Tariff label (1 to 120 characters).",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "tariffType": {
+          "type": "string",
+          "description": "Flat rate or incremental progressive consumption slabs.",
+          "enum": ["flat", "progressive_slab"]
+        },
+        "flatRatePerKwh": {
+          "type": "number",
+          "description": "Flat energy rate in INR/kWh (0 to 10000)."
+        },
+        "fixedChargeInr": {
+          "type": "number",
+          "description": "Explicit per-bill fixed charge in INR (0 to 1000000)."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether this tariff is currently active for the workspace."
+        },
+        "isIllustrative": {
+          "type": "boolean",
+          "description": "True when using illustrative example values rather than user utility tariff."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional tariff description or meter category note (nullable; max 500 characters).",
+          "maxLength": 500
+        },
+        "slabs": {
+          "type": "array",
+          "description": "Bounded list of up to 20 progressive slab maps: { slabOrder: int 0..20, minKwh: number 0..100000000, maxKwh: null | number >0..100000000, ratePerKwh: number 0..10000 }."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "siteId",
+        "name",
+        "tariffType",
+        "flatRatePerKwh",
+        "fixedChargeInr",
+        "isActive",
+        "isIllustrative",
+        "notes",
+        "slabs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmissionFactor": {
+      "title": "Workspace Emission Factor",
+      "description": "Carbon intensity assumption with explicit provenance status (active doc ID 'active').",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Parent workspace document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "valueKgCo2ePerKwh": {
+          "type": "number",
+          "description": "Emission factor in kg CO2e per kWh (0 to 10)."
+        },
+        "unit": {
+          "type": "string",
+          "description": "Display unit label (1 to 40 characters).",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "region": {
+          "type": "string",
+          "description": "Geographic grid or region label (1 to 120 characters).",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "referenceYear": {
+          "type": "integer",
+          "description": "Publication or reference year (integer 1990 to 2100)."
+        },
+        "sourceName": {
+          "type": "string",
+          "description": "Name of publication or illustrative indicator (1 to 200 characters).",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "sourceUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional verified http(s) reference URL (nullable; max 500 characters).",
+          "maxLength": 500,
+          "pattern": "^https?://.+"
+        },
+        "provenanceStatus": {
+          "type": "string",
+          "description": "Whether the factor is an illustrative placeholder or sourced from a verified dataset.",
+          "enum": ["illustrative", "sourced"]
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether this factor is active for workspace carbon estimates."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "siteId",
+        "valueKgCo2ePerKwh",
+        "unit",
+        "region",
+        "referenceYear",
+        "sourceName",
+        "sourceUrl",
+        "provenanceStatus",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnomalyReview": {
+      "title": "Anomaly Investigation Review",
+      "description": "User review state and explanation note tied to a specific usage record ID.",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Parent workspace document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "usageRecordId": {
+          "type": "string",
+          "description": "Linked usage record document ID matching this document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classification": {
+          "type": "string",
+          "description": "Snapshot of deterministic anomaly classification at review time.",
+          "enum": [
+            "higher_than_expected",
+            "lower_than_expected",
+            "ordinary_variation",
+            "insufficient_data"
+          ]
+        },
+        "baselineMedianDailyKwh": {
+          "type": "number",
+          "description": "Preceding comparable median daily kWh snapshot (nullable; 0 to 100000000)."
+        },
+        "baselineMadDailyKwh": {
+          "type": "number",
+          "description": "Preceding comparable MAD daily kWh snapshot (nullable; 0 to 100000000)."
+        },
+        "deviationPercent": {
+          "type": "number",
+          "description": "Percent deviation from baseline median (nullable; -100 to 1000000)."
+        },
+        "modifiedZScore": {
+          "type": "number",
+          "description": "Robust modified Z-score snapshot (nullable; -1000000 to 1000000)."
+        },
+        "comparableCount": {
+          "type": "integer",
+          "description": "Number of preceding comparable periods used (integer 0 to 10000)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Investigation workflow state.",
+          "enum": ["open", "reviewed", "dismissed"]
+        },
+        "userNote": {
+          "type": "string",
+          "description": "Optional user investigation note (nullable; max 1000 characters).",
+          "maxLength": 1000
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the member who last saved this review.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "siteId",
+        "usageRecordId",
+        "classification",
+        "baselineMedianDailyKwh",
+        "baselineMadDailyKwh",
+        "deviationPercent",
+        "modifiedZScore",
+        "comparableCount",
+        "status",
+        "userNote",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CalendarEvent": {
+      "title": "Workspace Calendar Event",
+      "description": "Optional school or household calendar marker (holidays, exams, schedule changes, weather).",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Parent workspace document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short event title (1 to 160 characters).",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "eventType": {
+          "type": "string",
+          "description": "Calendar context category.",
+          "enum": ["holiday", "exam", "vacation", "weather", "schedule_change", "other"]
+        },
+        "startDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Inclusive ISO UTC start date (YYYY-MM-DD).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Inclusive ISO UTC end date (YYYY-MM-DD), must be >= startDate.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional event notes (nullable; max 500 characters).",
+          "maxLength": 500
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the member who created this event (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "siteId",
+        "title",
+        "eventType",
+        "startDate",
+        "endDate",
+        "notes",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ApplianceItem": {
+      "title": "Workspace Appliance Inventory Item",
+      "description": "Custom or preset appliance stored in a workspace's persistent inventory for Virtual Energy Auditor simulations.",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Parent workspace document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Appliance label (1 to 120 characters).",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "description": "Appliance group for organized inventory views.",
+          "enum": [
+            "cooling",
+            "lighting",
+            "computing",
+            "heating",
+            "refrigeration",
+            "electronics",
+            "other"
+          ]
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Number of identical units (integer 0 to 100000)."
+        },
+        "powerWatts": {
+          "type": "number",
+          "description": "Active power draw per unit in watts (0 to 1000000)."
+        },
+        "hoursPerDay": {
+          "type": "number",
+          "description": "Daily active operating hours (0 to 24)."
+        },
+        "daysPerMonth": {
+          "type": "integer",
+          "description": "Monthly operating days (integer 0 to 31)."
+        },
+        "dutyCycle": {
+          "type": "number",
+          "description": "Active compressor/element duty cycle fraction (> 0 to 1.0). Never applied to standby draw."
+        },
+        "standbyWatts": {
+          "type": "number",
+          "description": "Idle standby draw per unit in watts (0 to 10000)."
+        },
+        "standbyHoursPerDay": {
+          "type": "number",
+          "description": "Daily standby hours (0 to 24; hoursPerDay + standbyHoursPerDay <= 24)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional assumption notes (nullable; max 500 characters).",
+          "maxLength": 500
+        },
+        "sourcePresetKey": {
+          "type": "string",
+          "description": "Optional preset identifier if created from a household/school template (nullable; max 64 characters).",
+          "maxLength": 64
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of creator (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "siteId",
+        "name",
+        "category",
+        "quantity",
+        "powerWatts",
+        "hoursPerDay",
+        "daysPerMonth",
+        "dutyCycle",
+        "standbyWatts",
+        "standbyHoursPerDay",
+        "notes",
+        "sourcePresetKey",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditorScenario": {
+      "title": "Saved Conservation Scenario",
+      "description": "Reproducible multi-appliance conservation simulation storing historical appliance, tariff, emission factor, baseline, and summary snapshots.",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "description": "Parent workspace document ID (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Scenario title (1 to 120 characters).",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional scenario summary notes (nullable; max 500 characters).",
+          "maxLength": 500
+        },
+        "applianceSnapshots": {
+          "type": "array",
+          "description": "Bounded list of 1 to 50 appliance + intervention snapshot maps locked at save time."
+        },
+        "tariffSnapshot": {
+          "type": "object",
+          "description": "Immutable-at-save snapshot of active flat or progressive-slab tariff (slabs <= 20)."
+        },
+        "emissionFactorSnapshot": {
+          "type": "object",
+          "description": "Immutable-at-save snapshot of emission factor and provenance metadata."
+        },
+        "workspaceBaselineSnapshot": {
+          "type": "object",
+          "description": "Snapshot of latest monthly-comparable workspace bill used for progressive full-bill comparison (nullable kwh)."
+        },
+        "summarySnapshot": {
+          "type": "object",
+          "description": "Deterministic summary metrics computed from the saved snapshots."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of creator (immutable).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of last editor.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp set on create and immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "siteId",
+        "name",
+        "description",
+        "applianceSnapshots",
+        "tariffSnapshot",
+        "emissionFactorSnapshot",
+        "workspaceBaselineSnapshot",
+        "summarySnapshot",
+        "createdBy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConservationAction": {
+      "title": "ConservationAction",
+      "description": "Tracked workspace conservation action with status workflow and optional scenario/recommendation links.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": ["string", "null"], "maxLength": 500 },
+        "category": { "type": "string", "enum": ["anomaly_review", "trend_watch", "saved_scenario", "standby_reduction", "efficient_replacement", "runtime_optimization", "data_quality"] },
+        "status": { "type": "string", "enum": ["planned", "in_progress", "completed"] },
+        "difficulty": { "type": "string", "enum": ["low", "medium", "high"] },
+        "estimatedMonthlySavingKwh": { "type": ["number", "null"], "minimum": 0, "maximum": 100000000 },
+        "estimatedMonthlySavingInr": { "type": ["number", "null"], "minimum": 0, "maximum": 1000000000 },
+        "linkedScenarioId": { "type": ["string", "null"], "maxLength": 128 },
+        "linkedRecommendationKey": { "type": ["string", "null"], "maxLength": 128 },
+        "targetDate": { "type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "notes": { "type": ["string", "null"], "maxLength": 500 },
+        "completedAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "siteId", "title", "description", "category", "status", "difficulty",
+        "estimatedMonthlySavingKwh", "estimatedMonthlySavingInr", "linkedScenarioId",
+        "linkedRecommendationKey", "targetDate", "notes", "completedAt",
+        "createdBy", "updatedBy", "createdAt", "updatedAt"
+      ]
+    },
+    "ReductionGoal": {
+      "title": "ReductionGoal",
+      "description": "Electricity reduction goal evaluated strictly against actual recorded bills.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "metricType": { "type": "string", "enum": ["kwh", "percent", "cost_inr"] },
+        "targetValue": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000000 },
+        "baselineKwh": { "type": "number", "exclusiveMinimum": 0, "maximum": 100000000 },
+        "baselineCostInr": { "type": ["number", "null"], "minimum": 0, "maximum": 1000000000 },
+        "baselinePeriodStart": { "type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "baselinePeriodEnd": { "type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "baselineRecordId": { "type": ["string", "null"], "maxLength": 128 },
+        "baselineLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "linkedScenarioId": { "type": ["string", "null"], "maxLength": 128 },
+        "notes": { "type": ["string", "null"], "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "siteId", "title", "metricType", "targetValue", "baselineKwh", "baselineCostInr",
+        "baselinePeriodStart", "baselinePeriodEnd", "baselineRecordId", "baselineLabel",
+        "targetDate", "linkedScenarioId", "notes", "createdBy", "updatedBy", "createdAt", "updatedAt"
+      ]
+    },
+    "RecommendationState": {
+      "title": "RecommendationState",
+      "description": "Per-workspace active, saved, or dismissed status for a deterministic recommendation key.",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recommendationKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "state": { "type": "string", "enum": ["active", "saved", "dismissed"] },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "recommendationKey", "state", "updatedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private minimal account profile owned strictly by {userId}."
+    },
+    "/users/{userId}/memberships/{siteId}": {
+      "schema": { "$ref": "#/entities/UserSiteMembership" },
+      "description": "Per-user directory index of workspace memberships for scoped listing."
+    },
+    "/sites/{siteId}": {
+      "schema": { "$ref": "#/entities/Site" },
+      "description": "Master workspace document for each household or school site."
+    },
+    "/sites/{siteId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/SiteMember" },
+      "description": "Authoritative RBAC membership subcollection for workspace access control."
+    },
+    "/sites/{siteId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/SiteProfile" },
+      "description": "Workspace operating schedule and occupancy notes (doc ID 'default')."
+    },
+    "/sites/{siteId}/usage_records/{recordId}": {
+      "schema": { "$ref": "#/entities/UsageRecord" },
+      "description": "Electricity billing-period records with deterministic ID '{periodStart}_{periodEnd}'."
+    },
+    "/sites/{siteId}/tariffs/{tariffId}": {
+      "schema": { "$ref": "#/entities/Tariff" },
+      "description": "Workspace flat or progressive-slab tariff configurations (doc ID 'active')."
+    },
+    "/sites/{siteId}/emission_factors/{factorId}": {
+      "schema": { "$ref": "#/entities/EmissionFactor" },
+      "description": "Workspace carbon intensity assumptions with provenance (doc ID 'active')."
+    },
+    "/sites/{siteId}/anomalies/{usageRecordId}": {
+      "schema": { "$ref": "#/entities/AnomalyReview" },
+      "description": "Anomaly investigation review status and user notes keyed by usageRecordId."
+    },
+    "/sites/{siteId}/calendar_events/{eventId}": {
+      "schema": { "$ref": "#/entities/CalendarEvent" },
+      "description": "Optional school/household calendar events providing occupancy context."
+    },
+    "/sites/{siteId}/appliances/{applianceId}": {
+      "schema": { "$ref": "#/entities/ApplianceItem" },
+      "description": "Persistent workspace appliance inventory for Virtual Energy Auditor simulations."
+    },
+    "/sites/{siteId}/scenarios/{scenarioId}": {
+      "schema": { "$ref": "#/entities/AuditorScenario" },
+      "description": "Saved multi-appliance conservation scenarios with reproducible historical snapshots."
+    },
+    "/sites/{siteId}/actions/{actionId}": {
+      "schema": { "$ref": "#/entities/ConservationAction" },
+      "description": "Tracked workspace conservation actions (planned, in_progress, completed)."
+    },
+    "/sites/{siteId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/ReductionGoal" },
+      "description": "Workspace electricity reduction goals tracked strictly against recorded bills."
+    },
+    "/sites/{siteId}/recommendation_snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/RecommendationState" },
+      "description": "Workspace review state (active, saved, dismissed) for deterministic recommendation keys."
+    }
+  }
+}

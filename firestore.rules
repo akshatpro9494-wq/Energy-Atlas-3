@@ -1,0 +1,1763 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Pillar 0: Global Default-Deny Safety Net
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Reusable Hardened Global Primitives (No DB reads unless noted)
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidIsoDate(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isNullableString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isFiniteNumberInRange(val, minVal, maxVal) {
+      return (val is int || val is float)
+        && val >= minVal
+        && val <= maxVal;
+    }
+
+    function isNullableNumberInRange(val, minVal, maxVal) {
+      return val == null || isFiniteNumberInRange(val, minVal, maxVal);
+    }
+
+    function isValidRole(role) {
+      return role is string
+        && role in ['owner', 'admin', 'member', 'viewer'];
+    }
+
+    function isValidNonOwnerRole(role) {
+      return role is string
+        && role in ['admin', 'member', 'viewer'];
+    }
+
+    function isValidSiteType(siteType) {
+      return siteType is string
+        && siteType in ['school', 'household'];
+    }
+
+    // -------------------------------------------------------------------------
+    // Master Gate Relational Helpers (Always evaluated AFTER static validation)
+    // -------------------------------------------------------------------------
+    function siteExists(siteId) {
+      return exists(/databases/$(database)/documents/sites/$(siteId));
+    }
+
+    function isSiteMember(siteId) {
+      return exists(/databases/$(database)/documents/sites/$(siteId)/members/$(request.auth.uid));
+    }
+
+    function memberRole(siteId) {
+      return get(/databases/$(database)/documents/sites/$(siteId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isSiteOwner(siteId) {
+      return siteExists(siteId)
+        && get(/databases/$(database)/documents/sites/$(siteId)).data.ownerId == request.auth.uid
+        && isSiteMember(siteId)
+        && memberRole(siteId) == 'owner';
+    }
+
+    function isSiteAdminOrOwner(siteId) {
+      return siteExists(siteId)
+        && isSiteMember(siteId)
+        && memberRole(siteId) in ['owner', 'admin'];
+    }
+
+    function canWriteSiteRecords(siteId) {
+      return siteExists(siteId)
+        && isSiteMember(siteId)
+        && memberRole(siteId) in ['owner', 'admin', 'member'];
+    }
+
+    function isBootstrappingOwnSite(siteId) {
+      return !siteExists(siteId)
+        && existsAfter(/databases/$(database)/documents/sites/$(siteId))
+        && getAfter(/databases/$(database)/documents/sites/$(siteId)).data.ownerId == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(request.auth.uid)).data.role == 'owner';
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Synchronized verbatim with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && (!('displayName' in data) || isNullableString(data.displayName, 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSiteMembership(data, userId, siteId) {
+      return data.keys().hasAll(['userId', 'siteId', 'role', 'siteName', 'siteType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'siteId', 'role', 'siteName', 'siteType', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && isValidRole(data.role)
+        && data.siteName is string
+        && data.siteName.size() >= 1
+        && data.siteName.size() <= 120
+        && isValidSiteType(data.siteType)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSite(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'siteType',
+          'currencyCode',
+          'defaultRatePerKwh',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'siteType',
+          'currencyCode',
+          'defaultRatePerKwh',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && isValidSiteType(data.siteType)
+        && data.currencyCode is string
+        && data.currencyCode.size() == 3
+        && data.currencyCode.matches('^[A-Z]{3}$')
+        && isFiniteNumberInRange(data.defaultRatePerKwh, 0, 10000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteMember(data, siteId, memberId) {
+      return data.keys().hasAll(['siteId', 'userId', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['siteId', 'userId', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && isValidId(data.userId)
+        && data.userId == memberId
+        && isValidRole(data.role)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteProfile(data, siteId) {
+      return data.keys().hasAll([
+          'siteId',
+          'operatingDaysPerWeek',
+          'scheduleNotes',
+          'holidayNotes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'operatingDaysPerWeek',
+          'scheduleNotes',
+          'holidayNotes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && (data.operatingDaysPerWeek == null
+          || (data.operatingDaysPerWeek is int
+            && data.operatingDaysPerWeek >= 1
+            && data.operatingDaysPerWeek <= 7))
+        && isNullableString(data.scheduleNotes, 500)
+        && isNullableString(data.holidayNotes, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsageRecord(data, siteId, recordId) {
+      return data.keys().hasAll([
+          'siteId',
+          'periodStart',
+          'periodEnd',
+          'consumptionKwh',
+          'actualCostInr',
+          'source',
+          'notes',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'periodStart',
+          'periodEnd',
+          'consumptionKwh',
+          'actualCostInr',
+          'source',
+          'notes',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && isValidIsoDate(data.periodStart)
+        && isValidIsoDate(data.periodEnd)
+        && data.periodEnd >= data.periodStart
+        && recordId == (data.periodStart + '_' + data.periodEnd)
+        && isFiniteNumberInRange(data.consumptionKwh, 0, 100000000)
+        && isNullableNumberInRange(data.actualCostInr, 0, 1000000000)
+        && data.source is string
+        && data.source in ['manual', 'csv_import', 'onboarding']
+        && isNullableString(data.notes, 500)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTariffSlab(slab) {
+      return slab is map
+        && slab.keys().hasAll(['slabOrder', 'minKwh', 'maxKwh', 'ratePerKwh'])
+        && slab.keys().hasOnly(['slabOrder', 'minKwh', 'maxKwh', 'ratePerKwh'])
+        && slab.slabOrder is int
+        && slab.slabOrder >= 0
+        && slab.slabOrder <= 20
+        && isFiniteNumberInRange(slab.minKwh, 0, 100000000)
+        && (slab.maxKwh == null
+          || (isFiniteNumberInRange(slab.maxKwh, 0, 100000000) && slab.maxKwh > slab.minKwh))
+        && isFiniteNumberInRange(slab.ratePerKwh, 0, 10000);
+    }
+
+    function isValidTariff(data, siteId) {
+      return data.keys().hasAll([
+          'siteId',
+          'name',
+          'tariffType',
+          'flatRatePerKwh',
+          'fixedChargeInr',
+          'isActive',
+          'isIllustrative',
+          'notes',
+          'slabs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'name',
+          'tariffType',
+          'flatRatePerKwh',
+          'fixedChargeInr',
+          'isActive',
+          'isIllustrative',
+          'notes',
+          'slabs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.tariffType is string
+        && data.tariffType in ['flat', 'progressive_slab']
+        && isFiniteNumberInRange(data.flatRatePerKwh, 0, 10000)
+        && isFiniteNumberInRange(data.fixedChargeInr, 0, 1000000)
+        && data.isActive is bool
+        && data.isIllustrative is bool
+        && isNullableString(data.notes, 500)
+        && data.slabs is list
+        && data.slabs.size() <= 20
+        && (data.slabs.size() == 0 || isValidTariffSlab(data.slabs[0]))
+        && (data.tariffType != 'progressive_slab' || data.slabs.size() >= 1)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmissionFactor(data, siteId) {
+      return data.keys().hasAll([
+          'siteId',
+          'valueKgCo2ePerKwh',
+          'unit',
+          'region',
+          'referenceYear',
+          'sourceName',
+          'sourceUrl',
+          'provenanceStatus',
+          'isActive',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'valueKgCo2ePerKwh',
+          'unit',
+          'region',
+          'referenceYear',
+          'sourceName',
+          'sourceUrl',
+          'provenanceStatus',
+          'isActive',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && isFiniteNumberInRange(data.valueKgCo2ePerKwh, 0, 10)
+        && data.unit is string
+        && data.unit.size() >= 1
+        && data.unit.size() <= 40
+        && data.region is string
+        && data.region.size() >= 1
+        && data.region.size() <= 120
+        && data.referenceYear is int
+        && data.referenceYear >= 1990
+        && data.referenceYear <= 2100
+        && data.sourceName is string
+        && data.sourceName.size() >= 1
+        && data.sourceName.size() <= 200
+        && (data.sourceUrl == null
+          || (data.sourceUrl is string
+            && data.sourceUrl.size() >= 8
+            && data.sourceUrl.size() <= 500
+            && data.sourceUrl.matches('^https?://.+')))
+        && data.provenanceStatus is string
+        && data.provenanceStatus in ['illustrative', 'sourced']
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnomalyReview(data, siteId, usageRecordId) {
+      return data.keys().hasAll([
+          'siteId',
+          'usageRecordId',
+          'classification',
+          'baselineMedianDailyKwh',
+          'baselineMadDailyKwh',
+          'deviationPercent',
+          'modifiedZScore',
+          'comparableCount',
+          'status',
+          'userNote',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'usageRecordId',
+          'classification',
+          'baselineMedianDailyKwh',
+          'baselineMadDailyKwh',
+          'deviationPercent',
+          'modifiedZScore',
+          'comparableCount',
+          'status',
+          'userNote',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && isValidId(data.usageRecordId)
+        && data.usageRecordId == usageRecordId
+        && data.classification is string
+        && data.classification in [
+          'higher_than_expected',
+          'lower_than_expected',
+          'ordinary_variation',
+          'insufficient_data'
+        ]
+        && isNullableNumberInRange(data.baselineMedianDailyKwh, 0, 100000000)
+        && isNullableNumberInRange(data.baselineMadDailyKwh, 0, 100000000)
+        && isNullableNumberInRange(data.deviationPercent, -100, 1000000)
+        && isNullableNumberInRange(data.modifiedZScore, -1000000, 1000000)
+        && data.comparableCount is int
+        && data.comparableCount >= 0
+        && data.comparableCount <= 10000
+        && data.status is string
+        && data.status in ['open', 'reviewed', 'dismissed']
+        && isNullableString(data.userNote, 1000)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarEvent(data, siteId) {
+      return data.keys().hasAll([
+          'siteId',
+          'title',
+          'eventType',
+          'startDate',
+          'endDate',
+          'notes',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'title',
+          'eventType',
+          'startDate',
+          'endDate',
+          'notes',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.eventType is string
+        && data.eventType in ['holiday', 'exam', 'vacation', 'weather', 'schedule_change', 'other']
+        && isValidIsoDate(data.startDate)
+        && isValidIsoDate(data.endDate)
+        && data.endDate >= data.startDate
+        && isNullableString(data.notes, 500)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplianceCategory(cat) {
+      return cat is string
+        && cat in ['cooling', 'lighting', 'computing', 'heating', 'refrigeration', 'electronics', 'other'];
+    }
+
+    function isValidApplianceItem(data, siteId) {
+      return data.keys().hasAll([
+          'siteId',
+          'name',
+          'category',
+          'quantity',
+          'powerWatts',
+          'hoursPerDay',
+          'daysPerMonth',
+          'dutyCycle',
+          'standbyWatts',
+          'standbyHoursPerDay',
+          'notes',
+          'sourcePresetKey',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'name',
+          'category',
+          'quantity',
+          'powerWatts',
+          'hoursPerDay',
+          'daysPerMonth',
+          'dutyCycle',
+          'standbyWatts',
+          'standbyHoursPerDay',
+          'notes',
+          'sourcePresetKey',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && isValidApplianceCategory(data.category)
+        && data.quantity is int
+        && data.quantity >= 0
+        && data.quantity <= 100000
+        && isFiniteNumberInRange(data.powerWatts, 0, 1000000)
+        && isFiniteNumberInRange(data.hoursPerDay, 0, 24)
+        && data.daysPerMonth is int
+        && data.daysPerMonth >= 0
+        && data.daysPerMonth <= 31
+        && (data.dutyCycle is int || data.dutyCycle is float)
+        && data.dutyCycle > 0
+        && data.dutyCycle <= 1
+        && isFiniteNumberInRange(data.standbyWatts, 0, 10000)
+        && isFiniteNumberInRange(data.standbyHoursPerDay, 0, 24)
+        && (data.hoursPerDay + data.standbyHoursPerDay) <= 24
+        && isNullableString(data.notes, 500)
+        && (data.sourcePresetKey == null
+          || (data.sourcePresetKey is string
+            && data.sourcePresetKey.size() >= 1
+            && data.sourcePresetKey.size() <= 64
+            && data.sourcePresetKey.matches('^[a-zA-Z0-9_\\-]+$')))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScenarioApplianceSnapshot(snap) {
+      return snap is map
+        && snap.keys().hasAll([
+          'applianceId',
+          'name',
+          'category',
+          'quantity',
+          'powerWatts',
+          'hoursPerDay',
+          'daysPerMonth',
+          'dutyCycle',
+          'standbyWatts',
+          'standbyHoursPerDay',
+          'enabled',
+          'runtimeReductionHoursPerDay',
+          'replacementWatts',
+          'standbyReductionHoursPerDay',
+          'replacementStandbyWatts'
+        ])
+        && snap.keys().hasOnly([
+          'applianceId',
+          'name',
+          'category',
+          'quantity',
+          'powerWatts',
+          'hoursPerDay',
+          'daysPerMonth',
+          'dutyCycle',
+          'standbyWatts',
+          'standbyHoursPerDay',
+          'enabled',
+          'runtimeReductionHoursPerDay',
+          'replacementWatts',
+          'standbyReductionHoursPerDay',
+          'replacementStandbyWatts'
+        ])
+        && isValidId(snap.applianceId)
+        && snap.name is string
+        && snap.name.size() >= 1
+        && snap.name.size() <= 120
+        && isValidApplianceCategory(snap.category)
+        && snap.quantity is int
+        && snap.quantity >= 0
+        && snap.quantity <= 100000
+        && isFiniteNumberInRange(snap.powerWatts, 0, 1000000)
+        && isFiniteNumberInRange(snap.hoursPerDay, 0, 24)
+        && snap.daysPerMonth is int
+        && snap.daysPerMonth >= 0
+        && snap.daysPerMonth <= 31
+        && (snap.dutyCycle is int || snap.dutyCycle is float)
+        && snap.dutyCycle > 0
+        && snap.dutyCycle <= 1
+        && isFiniteNumberInRange(snap.standbyWatts, 0, 10000)
+        && isFiniteNumberInRange(snap.standbyHoursPerDay, 0, 24)
+        && (snap.hoursPerDay + snap.standbyHoursPerDay) <= 24
+        && snap.enabled is bool
+        && isFiniteNumberInRange(snap.runtimeReductionHoursPerDay, 0, 24)
+        && snap.runtimeReductionHoursPerDay <= snap.hoursPerDay
+        && (snap.replacementWatts == null
+          || (isFiniteNumberInRange(snap.replacementWatts, 0, 1000000)
+            && snap.replacementWatts <= snap.powerWatts))
+        && isFiniteNumberInRange(snap.standbyReductionHoursPerDay, 0, 24)
+        && snap.standbyReductionHoursPerDay <= snap.standbyHoursPerDay
+        && (snap.replacementStandbyWatts == null
+          || (isFiniteNumberInRange(snap.replacementStandbyWatts, 0, 10000)
+            && snap.replacementStandbyWatts <= snap.standbyWatts));
+    }
+
+    function isValidScenarioTariffSnapshot(t) {
+      return t is map
+        && t.keys().hasAll(['name', 'tariffType', 'flatRatePerKwh', 'fixedChargeInr', 'isIllustrative', 'slabs'])
+        && t.keys().hasOnly(['name', 'tariffType', 'flatRatePerKwh', 'fixedChargeInr', 'isIllustrative', 'slabs'])
+        && t.name is string
+        && t.name.size() >= 1
+        && t.name.size() <= 120
+        && t.tariffType is string
+        && t.tariffType in ['flat', 'progressive_slab']
+        && isFiniteNumberInRange(t.flatRatePerKwh, 0, 10000)
+        && isFiniteNumberInRange(t.fixedChargeInr, 0, 1000000)
+        && t.isIllustrative is bool
+        && t.slabs is list
+        && t.slabs.size() <= 20
+        && (t.slabs.size() == 0 || isValidTariffSlab(t.slabs[0]));
+    }
+
+    function isValidScenarioEmissionSnapshot(ef) {
+      return ef is map
+        && ef.keys().hasAll([
+          'valueKgCo2ePerKwh',
+          'unit',
+          'region',
+          'referenceYear',
+          'sourceName',
+          'sourceUrl',
+          'provenanceStatus'
+        ])
+        && ef.keys().hasOnly([
+          'valueKgCo2ePerKwh',
+          'unit',
+          'region',
+          'referenceYear',
+          'sourceName',
+          'sourceUrl',
+          'provenanceStatus'
+        ])
+        && isFiniteNumberInRange(ef.valueKgCo2ePerKwh, 0, 10)
+        && ef.unit is string
+        && ef.unit.size() >= 1
+        && ef.unit.size() <= 40
+        && ef.region is string
+        && ef.region.size() >= 1
+        && ef.region.size() <= 120
+        && ef.referenceYear is int
+        && ef.referenceYear >= 1990
+        && ef.referenceYear <= 2100
+        && ef.sourceName is string
+        && ef.sourceName.size() >= 1
+        && ef.sourceName.size() <= 200
+        && (ef.sourceUrl == null
+          || (ef.sourceUrl is string
+            && ef.sourceUrl.size() >= 8
+            && ef.sourceUrl.size() <= 500
+            && ef.sourceUrl.matches('^https?://.+')))
+        && ef.provenanceStatus is string
+        && ef.provenanceStatus in ['illustrative', 'sourced'];
+    }
+
+    function isValidScenarioBaselineSnapshot(b) {
+      return b is map
+        && b.keys().hasAll(['kwh', 'sourceLabel', 'periodStart', 'periodEnd', 'isSynthetic'])
+        && b.keys().hasOnly(['kwh', 'sourceLabel', 'periodStart', 'periodEnd', 'isSynthetic'])
+        && isNullableNumberInRange(b.kwh, 0, 100000000)
+        && isNullableString(b.sourceLabel, 200)
+        && (b.periodStart == null || isValidIsoDate(b.periodStart))
+        && (b.periodEnd == null || isValidIsoDate(b.periodEnd))
+        && b.isSynthetic is bool;
+    }
+
+    function isValidScenarioSummarySnapshot(s) {
+      return s is map
+        && s.keys().hasAll([
+          'baselineKwh',
+          'optimizedKwh',
+          'savedKwh',
+          'reductionPercent',
+          'baselineCostInr',
+          'optimizedCostInr',
+          'savedCostInr',
+          'savedEmissionsKgCo2e',
+          'costMethod',
+          'isSimplifiedEstimate'
+        ])
+        && s.keys().hasOnly([
+          'baselineKwh',
+          'optimizedKwh',
+          'savedKwh',
+          'reductionPercent',
+          'baselineCostInr',
+          'optimizedCostInr',
+          'savedCostInr',
+          'savedEmissionsKgCo2e',
+          'costMethod',
+          'isSimplifiedEstimate'
+        ])
+        && isFiniteNumberInRange(s.baselineKwh, 0, 1000000000)
+        && isFiniteNumberInRange(s.optimizedKwh, 0, 1000000000)
+        && isFiniteNumberInRange(s.savedKwh, 0, 1000000000)
+        && isFiniteNumberInRange(s.reductionPercent, 0, 100)
+        && isFiniteNumberInRange(s.baselineCostInr, 0, 10000000000)
+        && isFiniteNumberInRange(s.optimizedCostInr, 0, 10000000000)
+        && isFiniteNumberInRange(s.savedCostInr, 0, 10000000000)
+        && isFiniteNumberInRange(s.savedEmissionsKgCo2e, 0, 10000000000)
+        && s.costMethod is string
+        && s.costMethod in [
+          'flat_rate',
+          'progressive_full_bill',
+          'progressive_simplified_appliance_only'
+        ]
+        && s.isSimplifiedEstimate is bool;
+    }
+
+    function isValidAuditorScenario(data, siteId) {
+      return data.keys().hasAll([
+          'siteId',
+          'name',
+          'description',
+          'applianceSnapshots',
+          'tariffSnapshot',
+          'emissionFactorSnapshot',
+          'workspaceBaselineSnapshot',
+          'summarySnapshot',
+          'createdBy',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'name',
+          'description',
+          'applianceSnapshots',
+          'tariffSnapshot',
+          'emissionFactorSnapshot',
+          'workspaceBaselineSnapshot',
+          'summarySnapshot',
+          'createdBy',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && isNullableString(data.description, 500)
+        && data.applianceSnapshots is list
+        && data.applianceSnapshots.size() >= 1
+        && data.applianceSnapshots.size() <= 50
+        && isValidScenarioApplianceSnapshot(data.applianceSnapshots[0])
+        && isValidScenarioTariffSnapshot(data.tariffSnapshot)
+        && isValidScenarioEmissionSnapshot(data.emissionFactorSnapshot)
+        && isValidScenarioBaselineSnapshot(data.workspaceBaselineSnapshot)
+        && isValidScenarioSummarySnapshot(data.summarySnapshot)
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecommendationCategory(cat) {
+      return cat is string
+        && cat in [
+          'anomaly_review',
+          'trend_watch',
+          'saved_scenario',
+          'standby_reduction',
+          'efficient_replacement',
+          'runtime_optimization',
+          'data_quality'
+        ];
+    }
+
+    function isNullableIsoDate(val) {
+      return val == null || isValidIsoDate(val);
+    }
+
+    function isNullableId(val) {
+      return val == null || isValidId(val);
+    }
+
+    function isValidConservationAction(data, siteId) {
+      return data.keys().hasAll([
+          'siteId',
+          'title',
+          'description',
+          'category',
+          'status',
+          'difficulty',
+          'estimatedMonthlySavingKwh',
+          'estimatedMonthlySavingInr',
+          'linkedScenarioId',
+          'linkedRecommendationKey',
+          'targetDate',
+          'notes',
+          'completedAt',
+          'createdBy',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'title',
+          'description',
+          'category',
+          'status',
+          'difficulty',
+          'estimatedMonthlySavingKwh',
+          'estimatedMonthlySavingInr',
+          'linkedScenarioId',
+          'linkedRecommendationKey',
+          'targetDate',
+          'notes',
+          'completedAt',
+          'createdBy',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && isNullableString(data.description, 500)
+        && isValidRecommendationCategory(data.category)
+        && data.status is string
+        && data.status in ['planned', 'in_progress', 'completed']
+        && data.difficulty is string
+        && data.difficulty in ['low', 'medium', 'high']
+        && isNullableNumberInRange(data.estimatedMonthlySavingKwh, 0, 100000000)
+        && isNullableNumberInRange(data.estimatedMonthlySavingInr, 0, 1000000000)
+        && isNullableId(data.linkedScenarioId)
+        && isNullableId(data.linkedRecommendationKey)
+        && isNullableIsoDate(data.targetDate)
+        && isNullableString(data.notes, 500)
+        && (data.completedAt == null || data.completedAt is timestamp)
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReductionGoal(data, siteId) {
+      return data.keys().hasAll([
+          'siteId',
+          'title',
+          'metricType',
+          'targetValue',
+          'baselineKwh',
+          'baselineCostInr',
+          'baselinePeriodStart',
+          'baselinePeriodEnd',
+          'baselineRecordId',
+          'baselineLabel',
+          'targetDate',
+          'linkedScenarioId',
+          'notes',
+          'createdBy',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'title',
+          'metricType',
+          'targetValue',
+          'baselineKwh',
+          'baselineCostInr',
+          'baselinePeriodStart',
+          'baselinePeriodEnd',
+          'baselineRecordId',
+          'baselineLabel',
+          'targetDate',
+          'linkedScenarioId',
+          'notes',
+          'createdBy',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.metricType is string
+        && data.metricType in ['kwh', 'percent', 'cost_inr']
+        && (data.targetValue is int || data.targetValue is float)
+        && data.targetValue > 0
+        && data.targetValue <= 1000000000
+        && (data.metricType != 'percent' || data.targetValue <= 100)
+        && (data.baselineKwh is int || data.baselineKwh is float)
+        && data.baselineKwh > 0
+        && data.baselineKwh <= 100000000
+        && (data.metricType != 'kwh' || data.targetValue <= data.baselineKwh)
+        && isNullableNumberInRange(data.baselineCostInr, 0, 1000000000)
+        && isNullableIsoDate(data.baselinePeriodStart)
+        && isNullableIsoDate(data.baselinePeriodEnd)
+        && isNullableId(data.baselineRecordId)
+        && data.baselineLabel is string
+        && data.baselineLabel.size() >= 1
+        && data.baselineLabel.size() <= 120
+        && isValidIsoDate(data.targetDate)
+        && isNullableId(data.linkedScenarioId)
+        && isNullableString(data.notes, 500)
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecommendationState(data, siteId, snapshotId) {
+      return data.keys().hasAll([
+          'siteId',
+          'recommendationKey',
+          'state',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteId',
+          'recommendationKey',
+          'state',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.siteId)
+        && data.siteId == siteId
+        && isValidId(data.recommendationKey)
+        && data.recommendationKey == snapshotId
+        && data.state is string
+        && data.state in ['active', 'saved', 'dismissed']
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — Strict PII Isolation (Owner Only, Never Listable)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId;
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if false;
+
+      // /users/{userId}/memberships/{siteId} — Per-user workspace directory index
+      match /memberships/{siteId} {
+        allow get: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(siteId)
+          && request.auth.uid == userId;
+
+        allow list: if isVerifiedUser()
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(siteId)
+          && isValidUserSiteMembership(incoming(), userId, siteId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner bootstrapping their own new site atomically
+            (
+              userId == request.auth.uid
+              && incoming().role == 'owner'
+              && isBootstrappingOwnSite(siteId)
+            )
+            // Action: Existing site owner adding a non-owner member mirror atomically
+            || (
+              userId != request.auth.uid
+              && isValidNonOwnerRole(incoming().role)
+              && isSiteOwner(siteId)
+              && existsAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(userId))
+              && getAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(userId)).data.role == incoming().role
+            )
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(siteId)
+          && isValidUserSiteMembership(incoming(), userId, siteId)
+          && incoming().userId == existing().userId
+          && incoming().siteId == existing().siteId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Sync cached workspace label/type by site owner or admin (role untouched)
+            (
+              isSiteAdminOrOwner(siteId)
+              && incoming().role == existing().role
+              && incoming().diff(existing()).affectedKeys().hasOnly(['siteName', 'siteType', 'updatedAt'])
+            )
+            // Action: Site owner syncing a non-owner role change atomically
+            || (
+              isSiteOwner(siteId)
+              && userId != request.auth.uid
+              && existing().role != 'owner'
+              && isValidNonOwnerRole(incoming().role)
+              && existsAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(userId))
+              && getAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(userId)).data.role == incoming().role
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(siteId)
+          && (
+            (
+              resource != null
+              && existing().role != 'owner'
+              && (userId == request.auth.uid || isSiteOwner(siteId))
+            )
+            || (
+              resource == null
+              && userId != request.auth.uid
+              && isSiteOwner(siteId)
+            )
+            || (
+              resource != null
+              && existing().role == 'owner'
+              && userId == request.auth.uid
+              && isSiteOwner(siteId)
+              && !existsAfter(/databases/$(database)/documents/sites/$(siteId))
+            )
+          );
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /sites/{siteId} — Master Workspace Document
+    // -------------------------------------------------------------------------
+    match /sites/{siteId} {
+      allow get: if isVerifiedUser()
+        && isValidId(siteId)
+        && isSiteMember(siteId);
+
+      // Strict Pillar 8 list enforcer: only sites owned by the caller can be queried directly.
+      // Shared sites are discovered via /users/{uid}/memberships.
+      allow list: if isVerifiedUser()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(siteId)
+        && isValidSite(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        // Atomicity guarantee: owner member record & user directory pointer created together
+        && existsAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(request.auth.uid)).data.role == 'owner'
+        && getAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(request.auth.uid)).data.userId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/sites/$(siteId)/members/$(request.auth.uid)).data.siteId == siteId;
+
+      allow update: if isVerifiedUser()
+        && isValidId(siteId)
+        && isValidSite(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner or Admin updating workspace settings
+          isSiteAdminOrOwner(siteId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'siteType',
+            'currencyCode',
+            'defaultRatePerKwh',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(siteId)
+        && isSiteOwner(siteId);
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/members/{memberId} — Authoritative RBAC Subcollection
+      // -----------------------------------------------------------------------
+      match /members/{memberId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(memberId)
+          && (memberId == request.auth.uid || isSiteMember(siteId));
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(memberId)
+          && isValidSiteMember(incoming(), siteId, memberId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Atomic owner bootstrap during new site creation
+            (
+              memberId == request.auth.uid
+              && incoming().role == 'owner'
+              && !siteExists(siteId)
+              && existsAfter(/databases/$(database)/documents/sites/$(siteId))
+              && getAfter(/databases/$(database)/documents/sites/$(siteId)).data.ownerId == request.auth.uid
+            )
+            // Action: Owner adding a non-owner member (cannot assign owner)
+            || (
+              memberId != request.auth.uid
+              && isValidNonOwnerRole(incoming().role)
+              && isSiteOwner(siteId)
+            )
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(memberId)
+          && isValidSiteMember(incoming(), siteId, memberId)
+          && incoming().siteId == existing().siteId
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner updating a non-owner member's role (no self-elevation, no second owner)
+            isSiteOwner(siteId)
+            && memberId != request.auth.uid
+            && existing().role != 'owner'
+            && isValidNonOwnerRole(incoming().role)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(memberId)
+          && (
+            (
+              existing().role != 'owner'
+              && (isSiteOwner(siteId) || memberId == request.auth.uid)
+            )
+            || (
+              existing().role == 'owner'
+              && memberId == request.auth.uid
+              && isSiteOwner(siteId)
+              && !existsAfter(/databases/$(database)/documents/sites/$(siteId))
+            )
+          );
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/profiles/{profileId} — Operating Schedule Profile
+      // -----------------------------------------------------------------------
+      match /profiles/{profileId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(profileId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(profileId)
+          && isValidSiteProfile(incoming(), siteId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isSiteAdminOrOwner(siteId) || isBootstrappingOwnSite(siteId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(profileId)
+          && isValidSiteProfile(incoming(), siteId)
+          && incoming().siteId == existing().siteId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner or Admin updating operating schedule profile
+            isSiteAdminOrOwner(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'operatingDaysPerWeek',
+              'scheduleNotes',
+              'holidayNotes',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(profileId)
+          && isSiteOwner(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/usage_records/{recordId} — Billing-Period Records
+      // -----------------------------------------------------------------------
+      match /usage_records/{recordId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(recordId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(recordId)
+          && isValidUsageRecord(incoming(), siteId, recordId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (canWriteSiteRecords(siteId) || isBootstrappingOwnSite(siteId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(recordId)
+          && isValidUsageRecord(incoming(), siteId, recordId)
+          && incoming().siteId == existing().siteId
+          && incoming().periodStart == existing().periodStart
+          && incoming().periodEnd == existing().periodEnd
+          && incoming().source == existing().source
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner/Admin/Member updating consumption, bill, or notes for an existing period
+            canWriteSiteRecords(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'consumptionKwh',
+              'actualCostInr',
+              'notes',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(recordId)
+          && canWriteSiteRecords(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/tariffs/{tariffId} — Flat & Progressive Slab Tariffs
+      // -----------------------------------------------------------------------
+      match /tariffs/{tariffId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(tariffId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(tariffId)
+          && isValidTariff(incoming(), siteId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isSiteAdminOrOwner(siteId) || isBootstrappingOwnSite(siteId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(tariffId)
+          && isValidTariff(incoming(), siteId)
+          && incoming().siteId == existing().siteId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner or Admin updating active tariff configuration
+            isSiteAdminOrOwner(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'tariffType',
+              'flatRatePerKwh',
+              'fixedChargeInr',
+              'isActive',
+              'isIllustrative',
+              'notes',
+              'slabs',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(tariffId)
+          && isSiteOwner(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/emission_factors/{factorId} — Carbon Intensity Factors
+      // -----------------------------------------------------------------------
+      match /emission_factors/{factorId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(factorId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(factorId)
+          && isValidEmissionFactor(incoming(), siteId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isSiteAdminOrOwner(siteId) || isBootstrappingOwnSite(siteId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(factorId)
+          && isValidEmissionFactor(incoming(), siteId)
+          && incoming().siteId == existing().siteId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner or Admin updating carbon emission factor & provenance
+            isSiteAdminOrOwner(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'valueKgCo2ePerKwh',
+              'unit',
+              'region',
+              'referenceYear',
+              'sourceName',
+              'sourceUrl',
+              'provenanceStatus',
+              'isActive',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(factorId)
+          && isSiteOwner(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/anomalies/{usageRecordId} — Investigation Reviews
+      // -----------------------------------------------------------------------
+      match /anomalies/{usageRecordId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(usageRecordId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(usageRecordId)
+          && isValidAnomalyReview(incoming(), siteId, usageRecordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canWriteSiteRecords(siteId)
+          && existsAfter(/databases/$(database)/documents/sites/$(siteId)/usage_records/$(usageRecordId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(usageRecordId)
+          && isValidAnomalyReview(incoming(), siteId, usageRecordId)
+          && incoming().siteId == existing().siteId
+          && incoming().usageRecordId == existing().usageRecordId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner/Admin/Member updating investigation status, note, or stats snapshot
+            canWriteSiteRecords(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'classification',
+              'baselineMedianDailyKwh',
+              'baselineMadDailyKwh',
+              'deviationPercent',
+              'modifiedZScore',
+              'comparableCount',
+              'status',
+              'userNote',
+              'updatedBy',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(usageRecordId)
+          && canWriteSiteRecords(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/calendar_events/{eventId} — Occupancy Context Events
+      // -----------------------------------------------------------------------
+      match /calendar_events/{eventId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(eventId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(eventId)
+          && isValidCalendarEvent(incoming(), siteId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canWriteSiteRecords(siteId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(eventId)
+          && isValidCalendarEvent(incoming(), siteId)
+          && incoming().siteId == existing().siteId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner/Admin/Member updating calendar event metadata
+            canWriteSiteRecords(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'eventType',
+              'startDate',
+              'endDate',
+              'notes',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(eventId)
+          && canWriteSiteRecords(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/appliances/{applianceId} — Virtual Auditor Inventory
+      // -----------------------------------------------------------------------
+      match /appliances/{applianceId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(applianceId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(applianceId)
+          && isValidApplianceItem(incoming(), siteId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canWriteSiteRecords(siteId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(applianceId)
+          && isValidApplianceItem(incoming(), siteId)
+          && incoming().siteId == existing().siteId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner/Admin/Member updating appliance parameters
+            canWriteSiteRecords(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'category',
+              'quantity',
+              'powerWatts',
+              'hoursPerDay',
+              'daysPerMonth',
+              'dutyCycle',
+              'standbyWatts',
+              'standbyHoursPerDay',
+              'notes',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(applianceId)
+          && canWriteSiteRecords(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/scenarios/{scenarioId} — Saved Conservation Scenarios
+      // -----------------------------------------------------------------------
+      match /scenarios/{scenarioId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(scenarioId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(scenarioId)
+          && isValidAuditorScenario(incoming(), siteId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canWriteSiteRecords(siteId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(scenarioId)
+          && isValidAuditorScenario(incoming(), siteId)
+          && incoming().siteId == existing().siteId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Owner/Admin/Member updating saved scenario metadata and snapshots
+            canWriteSiteRecords(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'description',
+              'applianceSnapshots',
+              'tariffSnapshot',
+              'emissionFactorSnapshot',
+              'workspaceBaselineSnapshot',
+              'summarySnapshot',
+              'updatedBy',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(scenarioId)
+          && canWriteSiteRecords(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/actions/{actionId} — Saved Conservation Actions
+      // -----------------------------------------------------------------------
+      match /actions/{actionId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(actionId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(actionId)
+          && isValidConservationAction(incoming(), siteId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canWriteSiteRecords(siteId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(actionId)
+          && isValidConservationAction(incoming(), siteId)
+          && incoming().siteId == existing().siteId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            canWriteSiteRecords(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'description',
+              'category',
+              'status',
+              'difficulty',
+              'estimatedMonthlySavingKwh',
+              'estimatedMonthlySavingInr',
+              'linkedScenarioId',
+              'linkedRecommendationKey',
+              'targetDate',
+              'notes',
+              'completedAt',
+              'updatedBy',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(actionId)
+          && canWriteSiteRecords(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/goals/{goalId} — Electricity Reduction Goals
+      // -----------------------------------------------------------------------
+      match /goals/{goalId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(goalId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(goalId)
+          && isValidReductionGoal(incoming(), siteId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canWriteSiteRecords(siteId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(goalId)
+          && isValidReductionGoal(incoming(), siteId)
+          && incoming().siteId == existing().siteId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            canWriteSiteRecords(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'metricType',
+              'targetValue',
+              'baselineKwh',
+              'baselineCostInr',
+              'baselinePeriodStart',
+              'baselinePeriodEnd',
+              'baselineRecordId',
+              'baselineLabel',
+              'targetDate',
+              'linkedScenarioId',
+              'notes',
+              'updatedBy',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(goalId)
+          && canWriteSiteRecords(siteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // /sites/{siteId}/recommendation_snapshots/{snapshotId} — Review States
+      // -----------------------------------------------------------------------
+      match /recommendation_snapshots/{snapshotId} {
+        allow get: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(snapshotId)
+          && isSiteMember(siteId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(siteId)
+          && isSiteMember(siteId)
+          && resource.data.siteId == siteId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(snapshotId)
+          && isValidRecommendationState(incoming(), siteId, snapshotId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canWriteSiteRecords(siteId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(snapshotId)
+          && isValidRecommendationState(incoming(), siteId, snapshotId)
+          && incoming().siteId == existing().siteId
+          && incoming().recommendationKey == existing().recommendationKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            canWriteSiteRecords(siteId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'state',
+              'updatedBy',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(siteId)
+          && isValidId(snapshotId)
+          && canWriteSiteRecords(siteId);
+      }
+    }
+  }
+}

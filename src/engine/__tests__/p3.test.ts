@@ -406,6 +406,33 @@ describe('createServerRateLimiter', () => {
     expect(unsafe.backend).toBe('instance_memory');
   });
 
+  it('accepts the Vercel Upstash integration credential pair without mixing sources', async () => {
+    const kv = {
+      KV_REST_API_URL: 'https://example-redis.upstash.io/',
+      KV_REST_API_TOKEN: 'test-write-token',
+      KV_REST_API_READ_ONLY_TOKEN: 'test-read-token',
+    };
+    const limiter = createServerRateLimiter(kv, 60_000, async (url, init) => {
+      expect(url).toBe('https://example-redis.upstash.io/pipeline');
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-write-token');
+      return new Response(JSON.stringify([{ result: 1 }, { result: 1 }, { result: 42_000 }]));
+    });
+    expect(limiter.backend).toBe('distributed');
+    expect((await limiter.check('user:test', 3)).backend).toBe('distributed');
+    expect(createServerRateLimiter({ ...kv, UPSTASH_REDIS_REST_URL: 'https://other.upstash.io' }).backend).toBe('instance_memory');
+    expect(createServerRateLimiter({ KV_REST_API_URL: kv.KV_REST_API_URL, KV_REST_API_READ_ONLY_TOKEN: kv.KV_REST_API_READ_ONLY_TOKEN }).backend).toBe('instance_memory');
+    const explicit = createServerRateLimiter({
+      ...kv,
+      UPSTASH_REDIS_REST_URL: 'https://explicit.upstash.io',
+      UPSTASH_REDIS_REST_TOKEN: 'test-explicit-token',
+    }, 60_000, async (url, init) => {
+      expect(url).toBe('https://explicit.upstash.io/pipeline');
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-explicit-token');
+      return new Response(JSON.stringify([{ result: 1 }, { result: 1 }, { result: 42_000 }]));
+    });
+    expect((await explicit.check('user:test', 3)).backend).toBe('distributed');
+  });
+
   it('uses distributed Upstash REST pipeline and falls back gracefully on outage', async () => {
     let counter = 0;
     let redirectSeen: RequestRedirect | undefined;

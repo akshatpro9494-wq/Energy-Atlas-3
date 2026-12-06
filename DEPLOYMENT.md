@@ -79,6 +79,8 @@ Serverless instances scale horizontally and do not share process memory. To enfo
 | `UPSTASH_REDIS_REST_URL` | Public `https://` Upstash REST endpoint |
 | `UPSTASH_REDIS_REST_TOKEN` | Upstash REST Bearer token (mark **Sensitive** in Vercel) |
 
+The Vercel Upstash Marketplace integration's `KV_REST_API_URL` and `KV_REST_API_TOKEN` pair is also accepted when neither explicit `UPSTASH_REDIS_REST_*` variable is set. Use the read/write token; the read-only token is not accepted. No duplicate secrets or database are needed.
+
 Vercel production requires distributed rate limiting and fails closed if Redis is unreachable. Protected development environments may use the bounded per-instance limiter. Set AI_REQUIRE_DISTRIBUTED_RATE_LIMIT=true for other public deployments.
 
 ### Optional Public Firebase Config Overrides

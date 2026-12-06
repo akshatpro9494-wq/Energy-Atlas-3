@@ -94,8 +94,13 @@ export function createServerRateLimiter(
   fetchImpl: typeof fetch = fetch
 ): AsyncRateLimiter {
   const memoryLimiter = createSlidingWindowRateLimiter(windowMs);
-  const rawUrl = (env.UPSTASH_REDIS_REST_URL ?? '').trim().replace(/\/+$/, '');
-  const token = (env.UPSTASH_REDIS_REST_TOKEN ?? '').trim();
+  // Vercel's Upstash integration injects KV_REST_API_* by default.
+  // Select one complete credential source; never mix credentials between databases.
+  const explicitUrl = (env.UPSTASH_REDIS_REST_URL ?? '').trim();
+  const explicitToken = (env.UPSTASH_REDIS_REST_TOKEN ?? '').trim();
+  const useExplicit = Boolean(explicitUrl || explicitToken);
+  const rawUrl = (useExplicit ? explicitUrl : (env.KV_REST_API_URL ?? '').trim()).replace(/\/+$/, '');
+  const token = useExplicit ? explicitToken : (env.KV_REST_API_TOKEN ?? '').trim();
   const hasDistributed = Boolean(rawUrl && token && isSafeUpstashUrl(rawUrl));
 
   if (!hasDistributed) {

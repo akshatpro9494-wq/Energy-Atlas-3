@@ -508,6 +508,14 @@ export const ClaudeCopilot: React.FC<ClaudeCopilotProps> = ({ onNavigate }) => {
     dismissProposal,
   } = useCopilot();
 
+  const [isDesktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1024px)');
+    const sync = () => setIsDesktop(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -538,14 +546,14 @@ export const ClaudeCopilot: React.FC<ClaudeCopilotProps> = ({ onNavigate }) => {
 
   // Focus input when opened on desktop
   useEffect(() => {
-    if (isOpen && !isDemoPreview) {
+    if (isOpen && !isDemoPreview && isDesktop) {
       const timer = window.setTimeout(() => {
         textareaRef.current?.focus();
       }, 180);
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [isOpen, isDemoPreview]);
+  }, [isOpen, isDemoPreview, isDesktop]);
 
   // Keep conversation scrolled to bottom as tokens stream in
   useEffect(() => {
@@ -692,6 +700,7 @@ export const ClaudeCopilot: React.FC<ClaudeCopilotProps> = ({ onNavigate }) => {
                   setHistoryOpen(false);
                   newConversation();
                 }}
+                disabled={isGenerating}
                 aria-label={isHi ? 'नई बातचीत' : 'New conversation'}
                 title={isHi ? 'नई बातचीत' : 'New conversation'}
                 className="min-h-[40px] min-w-[40px] rounded-lg inline-flex items-center justify-center text-[#586B60] hover:bg-[#F4F3EC] hover:text-[#193C31] transition-colors"
@@ -793,6 +802,7 @@ export const ClaudeCopilot: React.FC<ClaudeCopilotProps> = ({ onNavigate }) => {
                             selectConversation(conv.id);
                             setHistoryOpen(false);
                           }}
+                          disabled={isGenerating}
                           className={`flex-1 min-w-0 text-left px-2.5 py-2 rounded-lg text-xs transition-colors ${
                             active
                               ? 'bg-[#E2EBD6] text-[#193C31] font-medium'
@@ -806,6 +816,7 @@ export const ClaudeCopilot: React.FC<ClaudeCopilotProps> = ({ onNavigate }) => {
                         </button>
                         <button
                           type="button"
+                          disabled={isGenerating}
                           onClick={() => deleteConversation(conv.id)}
                           aria-label={`Delete conversation ${conv.title}`}
                           className="min-h-[36px] min-w-[36px] rounded-lg flex items-center justify-center text-[#586B60] hover:bg-[#F4F3EC] hover:text-[#991B1B]"
@@ -979,7 +990,7 @@ export const ClaudeCopilot: React.FC<ClaudeCopilotProps> = ({ onNavigate }) => {
               disabled={!canUseCopilot && !isGenerating}
               onChange={(e) => setDraftInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   handleSubmit();
                 }
@@ -1021,8 +1032,8 @@ export const ClaudeCopilot: React.FC<ClaudeCopilotProps> = ({ onNavigate }) => {
           <div className="flex items-center justify-between gap-2 px-0.5 text-[10.5px] text-[#586B60]">
             <span className="truncate">
               {isHi
-                ? 'ईमेल/नोट्स नहीं भेजे जाते · निजी इतिहास इस डिवाइस पर'
-                : 'No emails or free-form notes sent · Private to your account'}
+                ? 'चैट व ऊर्जा संदर्भ FreeModel को भेजे जाते हैं · इतिहास इस डिवाइस पर'
+                : 'Chat and energy context sent to FreeModel · History on this device'}
             </span>
             <span className="font-mono tabular-nums shrink-0">
               {draftInput.length > 1_400
@@ -1063,52 +1074,33 @@ export const ClaudeCopilot: React.FC<ClaudeCopilotProps> = ({ onNavigate }) => {
         )}
       </AnimatePresence>
 
-      {/* Desktop collapsible right-side drawer */}
+      {/* Mount a single responsive drawer; duplicate hidden DOM breaks input focus and scroll refs. */}
       <AnimatePresence>
         {isOpen && (
-          <>
-            {/* Mobile backdrop & bottom sheet */}
-            <m.div
-              key="copilot-mobile-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              onClick={(e) => {
-                if (e.target === e.currentTarget) closeCopilot();
-              }}
-              className="lg:hidden fixed inset-0 z-50 flex items-end bg-[#112A22]/45 no-print"
-              role="dialog"
-              aria-modal="true"
-              id="wattwise-copilot-drawer"
-              aria-label="Energy Copilot chat"
-            >
-              <m.div
-                initial={prefersReduced ? { opacity: 0 } : { y: '100%' }}
-                animate={prefersReduced ? { opacity: 1 } : { y: 0 }}
-                exit={prefersReduced ? { opacity: 0 } : { y: '100%' }}
-                transition={prefersReduced ? { duration: 0.12 } : ATLAS_SPRING}
-                className="w-full h-[92dvh] rounded-t-2xl border-t border-[#D8DED3] overflow-hidden shadow-2xl"
-              >
-                {panelBody}
-              </m.div>
-            </m.div>
-
-            {/* Desktop docked right-side animated panel */}
+          <m.div
+            key="copilot-drawer-container"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className={isDesktop ? 'fixed inset-y-0 right-0 z-50 no-print pointer-events-none' : 'fixed inset-0 z-50 flex items-end bg-[#112A22]/45 no-print'}
+            onClick={(e) => { if (!isDesktop && e.target === e.currentTarget) closeCopilot(); }}
+          >
             <m.aside
-              key="copilot-desktop-drawer"
-              initial={prefersReduced ? { opacity: 0 } : { x: '100%' }}
-              animate={prefersReduced ? { opacity: 1 } : { x: 0 }}
-              exit={prefersReduced ? { opacity: 0 } : { x: '100%' }}
-              transition={prefersReduced ? { duration: 0.12 } : ATLAS_SPRING}
+              id="wattwise-copilot-drawer"
+              role="complementary"
               aria-label="Energy Copilot chat panel"
-              className={`hidden lg:flex fixed inset-y-0 right-0 z-50 flex-col border-l border-[#D8DED3] shadow-[-16px_0_40px_-24px_rgba(17,42,34,0.38)] transition-[width] duration-200 no-print ${
-                isExpanded ? 'w-[540px]' : 'w-[420px]'
-              }`}
+              initial={prefersReduced ? { opacity: 0 } : isDesktop ? { x: '100%' } : { y: '100%' }}
+              animate={prefersReduced ? { opacity: 1 } : { x: 0, y: 0 }}
+              exit={prefersReduced ? { opacity: 0 } : isDesktop ? { x: '100%' } : { y: '100%' }}
+              transition={prefersReduced ? { duration: 0.12 } : ATLAS_SPRING}
+              className={isDesktop
+                ? `pointer-events-auto h-full flex flex-col border-l border-[#D8DED3] shadow-[-16px_0_40px_-24px_rgba(17,42,34,0.38)] transition-[width] duration-200 ${isExpanded ? 'w-[540px]' : 'w-[420px]'}`
+                : 'w-full h-[92dvh] rounded-t-2xl border-t border-[#D8DED3] overflow-hidden shadow-2xl'}
             >
               {panelBody}
             </m.aside>
-          </>
+          </m.div>
         )}
       </AnimatePresence>
     </>
